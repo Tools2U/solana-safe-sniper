@@ -5,6 +5,7 @@ import { Activity, TrendingUp, TrendingDown, AlertCircle, CheckCircle } from "lu
 
 interface ActivityLogProps {
   isActive: boolean;
+  userId: string;
 }
 
 const mockActivities = [
@@ -45,7 +46,7 @@ const mockActivities = [
   }
 ];
 
-export const ActivityLog = ({ isActive }: ActivityLogProps) => {
+export const ActivityLog = ({ isActive, userId }: ActivityLogProps) => {
   const getIcon = (type: string) => {
     switch(type) {
       case "entry":

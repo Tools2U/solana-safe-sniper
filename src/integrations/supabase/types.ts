@@ -14,7 +14,159 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      profiles: {
+        Row: {
+          created_at: string
+          id: string
+          updated_at: string
+          wallet_address: string | null
+        }
+        Insert: {
+          created_at?: string
+          id: string
+          updated_at?: string
+          wallet_address?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          updated_at?: string
+          wallet_address?: string | null
+        }
+        Relationships: []
+      }
+      snipe_configs: {
+        Row: {
+          auto_execute: boolean
+          created_at: string
+          execution_mode: Database["public"]["Enums"]["execution_mode"]
+          id: string
+          is_active: boolean
+          max_liquidity_sol: number
+          max_slippage_percent: number
+          max_trade_size_sol: number
+          min_liquidity_sol: number
+          name: string
+          require_lp_lock: boolean
+          risk_level: Database["public"]["Enums"]["risk_level"]
+          skip_suspicious_tokens: boolean
+          snipe_mode: Database["public"]["Enums"]["snipe_mode"]
+          stop_loss_percent: number
+          take_profit_percent: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          auto_execute?: boolean
+          created_at?: string
+          execution_mode?: Database["public"]["Enums"]["execution_mode"]
+          id?: string
+          is_active?: boolean
+          max_liquidity_sol?: number
+          max_slippage_percent?: number
+          max_trade_size_sol?: number
+          min_liquidity_sol?: number
+          name?: string
+          require_lp_lock?: boolean
+          risk_level?: Database["public"]["Enums"]["risk_level"]
+          skip_suspicious_tokens?: boolean
+          snipe_mode?: Database["public"]["Enums"]["snipe_mode"]
+          stop_loss_percent?: number
+          take_profit_percent?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          auto_execute?: boolean
+          created_at?: string
+          execution_mode?: Database["public"]["Enums"]["execution_mode"]
+          id?: string
+          is_active?: boolean
+          max_liquidity_sol?: number
+          max_slippage_percent?: number
+          max_trade_size_sol?: number
+          min_liquidity_sol?: number
+          name?: string
+          require_lp_lock?: boolean
+          risk_level?: Database["public"]["Enums"]["risk_level"]
+          skip_suspicious_tokens?: boolean
+          snipe_mode?: Database["public"]["Enums"]["snipe_mode"]
+          stop_loss_percent?: number
+          take_profit_percent?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      tracked_wallets: {
+        Row: {
+          created_at: string
+          id: string
+          is_active: boolean
+          label: string
+          total_trades: number
+          updated_at: string
+          user_id: string
+          wallet_address: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          label: string
+          total_trades?: number
+          updated_at?: string
+          user_id: string
+          wallet_address: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          label?: string
+          total_trades?: number
+          updated_at?: string
+          user_id?: string
+          wallet_address?: string
+        }
+        Relationships: []
+      }
+      trade_history: {
+        Row: {
+          action: string
+          amount_sol: number | null
+          created_at: string
+          details: string | null
+          id: string
+          status: string
+          token_contract: string
+          token_symbol: string
+          user_id: string
+        }
+        Insert: {
+          action: string
+          amount_sol?: number | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          status: string
+          token_contract: string
+          token_symbol: string
+          user_id: string
+        }
+        Update: {
+          action?: string
+          amount_sol?: number | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          status?: string
+          token_contract?: string
+          token_symbol?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -23,7 +175,13 @@ export type Database = {
       [_ in never]: never
     }
     Enums: {
-      [_ in never]: never
+      execution_mode: "manual" | "semi_automated" | "fully_automated"
+      risk_level: "conservative" | "balanced" | "aggressive"
+      snipe_mode:
+        | "new_launch"
+        | "liquidity_addition"
+        | "copy_trading"
+        | "reentry"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +308,15 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      execution_mode: ["manual", "semi_automated", "fully_automated"],
+      risk_level: ["conservative", "balanced", "aggressive"],
+      snipe_mode: [
+        "new_launch",
+        "liquidity_addition",
+        "copy_trading",
+        "reentry",
+      ],
+    },
   },
 } as const
