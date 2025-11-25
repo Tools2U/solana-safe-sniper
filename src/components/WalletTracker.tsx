@@ -4,40 +4,132 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Eye, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 
 interface WalletTrackerProps {
   isActive: boolean;
+  userId: string;
 }
 
-const mockWallets = [
-  { address: "8mKp3...5h9L", label: "Whale #1", activity: "Active", trades: 12 },
-  { address: "2nQr7...3m1K", label: "Smart Trader", activity: "Idle", trades: 8 },
-  { address: "7hLp2...9k4M", label: "Early Bird", activity: "Active", trades: 24 },
-];
+interface TrackedWallet {
+  id: string;
+  wallet_address: string;
+  label: string;
+  is_active: boolean;
+  total_trades: number;
+}
 
-export const WalletTracker = ({ isActive }: WalletTrackerProps) => {
-  const [wallets, setWallets] = useState(mockWallets);
+export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
+  const [wallets, setWallets] = useState<TrackedWallet[]>([]);
   const [newAddress, setNewAddress] = useState("");
+  const [newLabel, setNewLabel] = useState("");
+  const [loading, setLoading] = useState(true);
 
-  const handleAddWallet = () => {
-    if (newAddress.length > 5) {
-      setWallets([...wallets, {
-        address: newAddress.slice(0, 5) + "..." + newAddress.slice(-4),
-        label: "New Wallet",
-        activity: "Active",
-        trades: 0
-      }]);
-      setNewAddress("");
-      toast.success("Wallet added to tracking list");
+  useEffect(() => {
+    loadWallets();
+  }, [userId]);
+
+  const loadWallets = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('tracked_wallets')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      if (data) setWallets(data);
+    } catch (error) {
+      console.error('Error loading wallets:', error);
+      toast.error("Failed to load tracked wallets");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleRemoveWallet = (idx: number) => {
-    setWallets(wallets.filter((_, i) => i !== idx));
-    toast.info("Wallet removed from tracking");
+  const handleAddWallet = async () => {
+    if (!newAddress || newAddress.length < 10) {
+      toast.error("Please enter a valid wallet address");
+      return;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('tracked_wallets')
+        .insert({
+          user_id: userId,
+          wallet_address: newAddress,
+          label: newLabel || "New Wallet",
+          is_active: true
+        })
+        .select()
+        .single();
+
+      if (error) {
+        if (error.code === '23505') {
+          toast.error("This wallet is already being tracked");
+        } else {
+          throw error;
+        }
+        return;
+      }
+
+      if (data) {
+        setWallets([data, ...wallets]);
+        setNewAddress("");
+        setNewLabel("");
+        toast.success("Wallet added to tracking list");
+      }
+    } catch (error) {
+      console.error('Error adding wallet:', error);
+      toast.error("Failed to add wallet");
+    }
   };
+
+  const handleRemoveWallet = async (id: string) => {
+    try {
+      const { error } = await supabase
+        .from('tracked_wallets')
+        .delete()
+        .eq('id', id);
+
+      if (error) throw error;
+
+      setWallets(wallets.filter((w) => w.id !== id));
+      toast.info("Wallet removed from tracking");
+    } catch (error) {
+      console.error('Error removing wallet:', error);
+      toast.error("Failed to remove wallet");
+    }
+  };
+
+  const handleToggleActive = async (id: string, currentState: boolean) => {
+    try {
+      const { error } = await supabase
+        .from('tracked_wallets')
+        .update({ is_active: !currentState })
+        .eq('id', id);
+
+      if (error) throw error;
+
+      setWallets(wallets.map(w => 
+        w.id === id ? { ...w, is_active: !currentState } : w
+      ));
+    } catch (error) {
+      console.error('Error toggling wallet:', error);
+      toast.error("Failed to update wallet status");
+    }
+  };
+
+  if (loading) {
+    return (
+      <Card className="p-4 glow-border h-full">
+        <p className="text-center text-muted-foreground">Loading...</p>
+      </Card>
+    );
+  }
 
   return (
     <Card className="p-4 glow-border h-full">
@@ -51,52 +143,78 @@ export const WalletTracker = ({ isActive }: WalletTrackerProps) => {
         </Badge>
       </div>
 
-      <div className="flex gap-2 mb-4">
+      <div className="space-y-2 mb-4">
         <Input
           placeholder="Wallet address..."
           value={newAddress}
           onChange={(e) => setNewAddress(e.target.value)}
           className="glow-border font-mono text-xs"
         />
-        <Button size="icon" onClick={handleAddWallet} className="glow-primary shrink-0">
-          <Plus className="w-4 h-4" />
-        </Button>
+        <div className="flex gap-2">
+          <Input
+            placeholder="Label (optional)"
+            value={newLabel}
+            onChange={(e) => setNewLabel(e.target.value)}
+            className="glow-border flex-1"
+          />
+          <Button size="icon" onClick={handleAddWallet} className="glow-primary shrink-0">
+            <Plus className="w-4 h-4" />
+          </Button>
+        </div>
       </div>
 
       <ScrollArea className="h-[350px]">
         <div className="space-y-3">
-          {wallets.map((wallet, idx) => (
-            <div
-              key={idx}
-              className="p-3 rounded-lg bg-secondary/50 border border-border hover:border-primary/50 transition-all"
-            >
-              <div className="flex items-start justify-between mb-2">
-                <div className="flex-1">
-                  <p className="font-bold text-sm mb-1">{wallet.label}</p>
-                  <p className="text-xs text-muted-foreground font-mono">{wallet.address}</p>
-                </div>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onClick={() => handleRemoveWallet(idx)}
-                  className="h-6 w-6"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </Button>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Badge variant={wallet.activity === "Active" ? "default" : "secondary"} className="text-xs">
-                    {wallet.activity}
-                  </Badge>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  <span className="font-mono font-bold text-primary">{wallet.trades}</span> trades
-                </p>
-              </div>
+          {wallets.length === 0 ? (
+            <div className="text-center py-8">
+              <Eye className="w-12 h-12 text-muted-foreground mx-auto mb-3 opacity-50" />
+              <p className="text-sm text-muted-foreground">No wallets tracked yet</p>
+              <p className="text-xs text-muted-foreground mt-1">Add a wallet address to start tracking</p>
             </div>
-          ))}
+          ) : (
+            wallets.map((wallet) => (
+              <div
+                key={wallet.id}
+                className="p-3 rounded-lg bg-secondary/50 border border-border hover:border-primary/50 transition-all"
+              >
+                <div className="flex items-start justify-between mb-2">
+                  <div className="flex-1">
+                    <p className="font-bold text-sm mb-1">{wallet.label}</p>
+                    <p className="text-xs text-muted-foreground font-mono break-all">
+                      {wallet.wallet_address}
+                    </p>
+                  </div>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => handleRemoveWallet(wallet.id)}
+                    className="h-6 w-6"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </Button>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleToggleActive(wallet.id, wallet.is_active)}
+                      className="cursor-pointer"
+                    >
+                      <Badge 
+                        variant={wallet.is_active ? "default" : "secondary"} 
+                        className="text-xs"
+                      >
+                        {wallet.is_active ? "Active" : "Paused"}
+                      </Badge>
+                    </button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    <span className="font-mono font-bold text-primary">{wallet.total_trades}</span> trades
+                  </p>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </ScrollArea>
     </Card>

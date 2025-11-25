@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 interface TokenMonitorProps {
   isActive: boolean;
+  userId: string;
 }
 
 const mockTokens = [
@@ -48,7 +49,7 @@ const mockTokens = [
   }
 ];
 
-export const TokenMonitor = ({ isActive }: TokenMonitorProps) => {
+export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
   const handleSnipe = (symbol: string) => {
     toast.success(`Executing entry for ${symbol}`, {
       description: "Transaction submitted to blockchain...",

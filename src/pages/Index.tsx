@@ -2,16 +2,29 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Settings, Activity, Eye, Zap, AlertTriangle, TrendingUp } from "lucide-react";
+import { Settings, Activity, Eye, Zap, AlertTriangle, TrendingUp, LogOut } from "lucide-react";
 import { ConfigPanel } from "@/components/ConfigPanel";
 import { TokenMonitor } from "@/components/TokenMonitor";
 import { WalletTracker } from "@/components/WalletTracker";
 import { ActivityLog } from "@/components/ActivityLog";
 import { SystemStatus } from "@/components/SystemStatus";
+import { useAuth } from "@/hooks/useAuth";
 
 const Index = () => {
+  const { user, loading, signOut } = useAuth();
   const [showConfig, setShowConfig] = useState(false);
   const [isActive, setIsActive] = useState(false);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center">
+          <Zap className="w-12 h-12 text-primary mx-auto mb-4 animate-pulse" />
+          <p className="text-muted-foreground">Loading...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background p-4 md:p-6">
@@ -43,6 +56,14 @@ const Index = () => {
             >
               <Settings className="w-4 h-4" />
             </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={signOut}
+              className="glow-border"
+            >
+              <LogOut className="w-4 h-4" />
+            </Button>
           </div>
         </div>
 
@@ -53,7 +74,11 @@ const Index = () => {
       {/* Config Panel */}
       {showConfig && (
         <div className="mb-6 data-stream">
-          <ConfigPanel onClose={() => setShowConfig(false)} onStart={() => setIsActive(true)} />
+          <ConfigPanel 
+            userId={user?.id || ""}
+            onClose={() => setShowConfig(false)} 
+            onStart={() => setIsActive(true)} 
+          />
         </div>
       )}
 
@@ -61,17 +86,17 @@ const Index = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
         {/* Token Monitor - Takes 2 columns on large screens */}
         <div className="lg:col-span-2">
-          <TokenMonitor isActive={isActive} />
+          <TokenMonitor isActive={isActive} userId={user?.id || ""} />
         </div>
 
         {/* Wallet Tracker */}
         <div>
-          <WalletTracker isActive={isActive} />
+          <WalletTracker isActive={isActive} userId={user?.id || ""} />
         </div>
       </div>
 
       {/* Activity Log - Full Width */}
-      <ActivityLog isActive={isActive} />
+      <ActivityLog isActive={isActive} userId={user?.id || ""} />
 
       {/* Quick Stats Footer */}
       <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4">
