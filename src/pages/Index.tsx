@@ -8,6 +8,7 @@ import { TokenMonitor } from "@/components/TokenMonitor";
 import { WalletTracker } from "@/components/WalletTracker";
 import { ActivityLog } from "@/components/ActivityLog";
 import { SystemStatus } from "@/components/SystemStatus";
+import { WalletConnect } from "@/components/WalletConnect";
 import { useAuth } from "@/hooks/useAuth";
 
 const Index = () => {
@@ -89,8 +90,9 @@ const Index = () => {
           <TokenMonitor isActive={isActive} userId={user?.id || ""} />
         </div>
 
-        {/* Wallet Tracker */}
-        <div>
+        {/* Right Sidebar */}
+        <div className="space-y-4">
+          <WalletConnect />
           <WalletTracker isActive={isActive} userId={user?.id || ""} />
         </div>
       </div>
