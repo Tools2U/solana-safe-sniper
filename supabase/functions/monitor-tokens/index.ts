@@ -12,29 +12,47 @@ serve(async (req) => {
   }
 
   try {
+    console.log('[monitor-tokens] Starting token monitoring...');
+    
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // Connect to Solana RPC
+    // Connect to Solana RPC with retry logic
     const solanaRpcUrl = 'https://api.mainnet-beta.solana.com';
+    const maxRetries = 3;
+    let retryCount = 0;
     
-    // Get recent signatures for program interactions
-    const response = await fetch(solanaRpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'getSignaturesForAddress',
-        params: [
-          'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', // SPL Token Program
-          { limit: 20 }
-        ]
-      })
-    });
+    // Get recent signatures with retry logic
+    let response;
+    while (retryCount < maxRetries) {
+      try {
+        response = await fetch(solanaRpcUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'getSignaturesForAddress',
+            params: [
+              'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', // SPL Token Program
+              { limit: 20 }
+            ]
+          })
+        });
+        
+        if (response.ok) break;
+        throw new Error(`RPC request failed: ${response.status}`);
+      } catch (err) {
+        retryCount++;
+        console.error(`[monitor-tokens] Retry ${retryCount}/${maxRetries}:`, err);
+        if (retryCount >= maxRetries) throw err;
+        await new Promise(resolve => setTimeout(resolve, 1000 * retryCount));
+      }
+    }
 
-    const data = await response.json();
+    const data = await response!.json();
+    console.log(`[monitor-tokens] Fetched ${data.result?.length || 0} signatures`);
     
     if (data.error) {
       throw new Error(data.error.message);
@@ -42,6 +60,8 @@ serve(async (req) => {
 
     const signatures = data.result || [];
     const tokens = [];
+
+    console.log(`[monitor-tokens] Processing ${Math.min(10, signatures.length)} transactions...`);
 
     // Process each signature to extract token info
     for (const sig of signatures.slice(0, 10)) {
@@ -82,8 +102,14 @@ serve(async (req) => {
       }
     }
 
+    console.log(`[monitor-tokens] Successfully processed ${tokens.length} tokens`);
+
     return new Response(
-      JSON.stringify({ tokens }),
+      JSON.stringify({ 
+        tokens,
+        timestamp: new Date().toISOString(),
+        count: tokens.length 
+      }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (error) {
