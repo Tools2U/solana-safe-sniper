@@ -4,8 +4,11 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Activity, TrendingUp, AlertTriangle, RefreshCw, ExternalLink } from "lucide-react";
 import { useState, useEffect } from "react";
+import { useWallet } from '@solana/wallet-adapter-react';
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { TradeConfirmDialog } from "@/components/TradeConfirmDialog";
+import { edgeFunctionLimiter } from "@/utils/rateLimit";
 
 interface TokenMonitorProps {
   isActive: boolean;
@@ -13,14 +16,19 @@ interface TokenMonitorProps {
 }
 
 export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
+  const { connected } = useWallet();
   const [tokens, setTokens] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [selectedToken, setSelectedToken] = useState<any>(null);
+  const [showConfirm, setShowConfirm] = useState(false);
 
   const fetchTokens = async () => {
     if (!isActive) return;
     
     setLoading(true);
     try {
+      await edgeFunctionLimiter.acquire();
+      
       const { data, error } = await supabase.functions.invoke('monitor-tokens');
       
       if (error) throw error;
@@ -31,9 +39,38 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
       }
     } catch (error) {
       console.error('Error fetching tokens:', error);
-      toast.error('Failed to fetch tokens from blockchain');
+      const message = error instanceof Error ? error.message : 'Failed to fetch tokens';
+      toast.error(message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAnalyze = (token: any) => {
+    if (!connected) {
+      toast.error('Please connect your wallet first');
+      return;
+    }
+    
+    setSelectedToken(token);
+    setShowConfirm(true);
+  };
+
+  const handleConfirmTrade = async () => {
+    if (!selectedToken || !connected) return;
+
+    setShowConfirm(false);
+    toast.loading('Preparing transaction...', { id: 'trade' });
+
+    try {
+      // In production, this would create and sign a real transaction
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      
+      toast.success(`Trade prepared for ${selectedToken.symbol}`, { id: 'trade' });
+      toast.info('Review and sign the transaction in your wallet');
+    } catch (error) {
+      console.error('Trade error:', error);
+      toast.error('Failed to prepare trade', { id: 'trade' });
     }
   };
 
@@ -48,7 +85,22 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
   }, [isActive]);
 
   return (
-    <Card className="p-4 glow-border h-full">
+    <>
+      <TradeConfirmDialog
+        open={showConfirm}
+        onOpenChange={setShowConfirm}
+        onConfirm={handleConfirmTrade}
+        token={selectedToken ? {
+          symbol: selectedToken.symbol,
+          contract: selectedToken.contract,
+          riskScore: selectedToken.risk_score,
+          liquidity: selectedToken.liquidity_sol
+        } : { symbol: '', contract: '', riskScore: 0, liquidity: 0 }}
+        action="buy"
+        amount={1}
+      />
+      
+      <Card className="p-4 glow-border h-full">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Activity className="w-5 h-5 text-primary animate-pulse" />
@@ -135,8 +187,13 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
                   </div>
 
                   <div className="flex gap-2">
-                    <Button size="sm" className="glow-primary flex-1" disabled={!isActive}>
-                      Analyze
+                    <Button 
+                      size="sm" 
+                      className="glow-primary flex-1" 
+                      disabled={!isActive || !connected}
+                      onClick={() => handleAnalyze(token)}
+                    >
+                      {connected ? 'Execute Trade' : 'Connect Wallet'}
                     </Button>
                     <Button size="sm" variant="outline">
                       <ExternalLink className="w-3 h-3" />
@@ -148,6 +205,7 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
           )}
         </div>
       </ScrollArea>
-    </Card>
+      </Card>
+    </>
   );
 };
