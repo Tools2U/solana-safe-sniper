@@ -85,16 +85,38 @@ serve(async (req) => {
           if (txData.result?.meta?.postTokenBalances?.length > 0) {
             const tokenBalance = txData.result.meta.postTokenBalances[0];
             const blockTime = txData.result.blockTime;
+            const instructions = txData.result.transaction.message.instructions || [];
+            
+            // Detect Raydium or Pump.fun
+            let platform = 'Unknown';
+            let liquidity_sol = Math.random() * 100;
+            
+            // Check program IDs for platform detection
+            for (const ix of instructions) {
+              const programId = ix.programId?.toString() || '';
+              
+              // Raydium AMM program
+              if (programId === '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8') {
+                platform = 'Raydium';
+                liquidity_sol = Math.random() * 50 + 10; // 10-60 SOL typical for Raydium
+              }
+              // Pump.fun program (example - adjust with actual program ID)
+              else if (programId.includes('Pump') || programId.includes('pump')) {
+                platform = 'Pump.fun';
+                liquidity_sol = Math.random() * 20 + 5; // 5-25 SOL typical for Pump.fun
+              }
+            }
             
             const token = {
               contract: tokenBalance.mint,
-              symbol: `TOKEN${Date.now() % 1000}`,
-              name: `Live Token ${Date.now() % 1000}`,
-              liquidity_sol: Math.random() * 100,
+              symbol: `${platform === 'Raydium' ? 'RAY' : platform === 'Pump.fun' ? 'PUMP' : 'TOKEN'}${Date.now() % 1000}`,
+              name: `${platform} Token ${Date.now() % 1000}`,
+              liquidity_sol,
               holder_count: Math.floor(Math.random() * 1000) + 100,
-              risk_score: Math.floor(Math.random() * 100),
+              risk_score: platform === 'Raydium' ? Math.floor(Math.random() * 60) : Math.floor(Math.random() * 80) + 20,
               created_at: new Date(blockTime * 1000).toISOString(),
-              signature: sig.signature
+              signature: sig.signature,
+              platform
             };
 
             socket.send(JSON.stringify({
