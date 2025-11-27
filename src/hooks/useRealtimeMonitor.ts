@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
+type TokenCallback = (token: Token) => void;
+
 interface Token {
   contract: string;
   symbol: string;
@@ -12,7 +14,7 @@ interface Token {
   signature?: string;
 }
 
-export const useRealtimeMonitor = (isActive: boolean) => {
+export const useRealtimeMonitor = (isActive: boolean, onNewToken?: TokenCallback) => {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [connected, setConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
@@ -52,6 +54,12 @@ export const useRealtimeMonitor = (isActive: boolean) => {
               const exists = prev.some(t => t.contract === data.token.contract);
               if (!exists) {
                 toast.info(`New token detected: ${data.token.symbol}`);
+                
+                // Trigger callback for automated sniping
+                if (onNewToken) {
+                  onNewToken(data.token);
+                }
+                
                 return [data.token, ...prev].slice(0, 20);
               }
               return prev;

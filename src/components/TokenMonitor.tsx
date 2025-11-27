@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { TradeConfirmDialog } from "@/components/TradeConfirmDialog";
 import { edgeFunctionLimiter } from "@/utils/rateLimit";
 import { useRealtimeMonitor } from "@/hooks/useRealtimeMonitor";
+import { useAutoSnipe } from "@/hooks/useAutoSnipe";
 
 interface TokenMonitorProps {
   isActive: boolean;
@@ -18,11 +19,40 @@ interface TokenMonitorProps {
 
 export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
   const { connected } = useWallet();
-  const { tokens: realtimeTokens, connected: wsConnected } = useRealtimeMonitor(isActive);
   const [tokens, setTokens] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedToken, setSelectedToken] = useState<any>(null);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [config, setConfig] = useState<any>(null);
+
+  // Load config
+  useEffect(() => {
+    const loadConfig = async () => {
+      const { data } = await supabase
+        .from('snipe_configs')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('is_active', true)
+        .maybeSingle();
+      
+      if (data) setConfig(data);
+    };
+    
+    loadConfig();
+  }, [userId]);
+
+  // Auto-snipe hook
+  const { analyzeAndExecute } = useAutoSnipe(userId, config, isActive);
+
+  // Real-time monitor with auto-snipe callback
+  const { tokens: realtimeTokens, connected: wsConnected } = useRealtimeMonitor(
+    isActive,
+    (token) => {
+      if (config?.auto_execute) {
+        analyzeAndExecute(token);
+      }
+    }
+  );
 
   // Merge realtime tokens with existing
   useEffect(() => {
