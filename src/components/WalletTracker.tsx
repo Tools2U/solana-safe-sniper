@@ -29,7 +29,68 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
 
   useEffect(() => {
     loadWallets();
-  }, [userId]);
+
+    // Subscribe to realtime updates
+    const channel = supabase
+      .channel('wallet-updates')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tracked_wallets',
+          filter: `user_id=eq.${userId}`
+        },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            setWallets(prev => [payload.new as TrackedWallet, ...prev]);
+          } else if (payload.eventType === 'UPDATE') {
+            setWallets(prev => prev.map(w => 
+              w.id === payload.new.id ? payload.new as TrackedWallet : w
+            ));
+          } else if (payload.eventType === 'DELETE') {
+            setWallets(prev => prev.filter(w => w.id !== payload.old.id));
+          }
+        }
+      )
+      .subscribe();
+
+    // Poll active wallets for transactions every 30 seconds
+    const pollInterval = isActive ? setInterval(async () => {
+      const activeWallets = wallets.filter(w => w.is_active);
+      for (const wallet of activeWallets) {
+        await checkWalletActivity(wallet);
+      }
+    }, 30000) : null;
+
+    return () => {
+      supabase.removeChannel(channel);
+      if (pollInterval) clearInterval(pollInterval);
+    };
+  }, [userId, isActive]);
+
+  const checkWalletActivity = async (wallet: TrackedWallet) => {
+    try {
+      const { data, error } = await supabase.functions.invoke('track-wallet', {
+        body: { walletAddress: wallet.wallet_address }
+      });
+
+      if (error) throw error;
+
+      if (data?.transactions?.length > 0) {
+        // Update trade count
+        const newCount = wallet.total_trades + data.transactions.length;
+        await supabase
+          .from('tracked_wallets')
+          .update({ total_trades: newCount })
+          .eq('id', wallet.id);
+
+        toast.info(`${wallet.label} - ${data.transactions.length} new transactions`);
+      }
+    } catch (error) {
+      console.error('Error checking wallet activity:', error);
+    }
+  };
 
   const loadWallets = async () => {
     try {
@@ -77,7 +138,6 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
       }
 
       if (data) {
-        setWallets([data, ...wallets]);
         setNewAddress("");
         setNewLabel("");
         toast.success("Wallet added to tracking list");
@@ -96,8 +156,6 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
         .eq('id', id);
 
       if (error) throw error;
-
-      setWallets(wallets.filter((w) => w.id !== id));
       toast.info("Wallet removed from tracking");
     } catch (error) {
       console.error('Error removing wallet:', error);
@@ -113,10 +171,6 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
         .eq('id', id);
 
       if (error) throw error;
-
-      setWallets(wallets.map(w => 
-        w.id === id ? { ...w, is_active: !currentState } : w
-      ));
     } catch (error) {
       console.error('Error toggling wallet:', error);
       toast.error("Failed to update wallet status");

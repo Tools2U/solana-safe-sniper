@@ -2,51 +2,87 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Activity, TrendingUp, TrendingDown, AlertCircle, CheckCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
 
 interface ActivityLogProps {
   isActive: boolean;
   userId: string;
 }
 
-const mockActivities = [
-  {
-    type: "entry",
-    token: "PEPE2",
-    action: "Executed entry at 0.00045 SOL",
-    time: "2m ago",
-    status: "success"
-  },
-  {
-    type: "exit",
-    token: "DOGE3",
-    action: "Take profit triggered at +45%",
-    time: "5m ago",
-    status: "success"
-  },
-  {
-    type: "risk",
-    token: "MOON",
-    action: "High risk detected - Entry blocked",
-    time: "8m ago",
-    status: "warning"
-  },
-  {
-    type: "scan",
-    token: "SAFEMOON",
-    action: "Contract analyzed - 3 red flags found",
-    time: "12m ago",
-    status: "error"
-  },
-  {
-    type: "wallet",
-    token: "8mKp3...5h9L",
-    action: "Tracked wallet entered new position",
-    time: "15m ago",
-    status: "info"
-  }
-];
+interface Activity {
+  id: string;
+  type: string;
+  token: string;
+  action: string;
+  time: string;
+  status: string;
+}
 
 export const ActivityLog = ({ isActive, userId }: ActivityLogProps) => {
+  const [activities, setActivities] = useState<Activity[]>([]);
+
+  useEffect(() => {
+    if (!isActive || !userId) return;
+
+    // Load initial activities
+    loadActivities();
+
+    // Subscribe to realtime updates
+    const channel = supabase
+      .channel('trade-activity')
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'trade_history',
+          filter: `user_id=eq.${userId}`
+        },
+        (payload) => {
+          const newActivity = {
+            id: payload.new.id,
+            type: payload.new.action === 'buy' ? 'entry' : 'exit',
+            token: payload.new.token_symbol,
+            action: `${payload.new.action.toUpperCase()} ${payload.new.amount_sol || 0} SOL - ${payload.new.status}`,
+            time: 'Just now',
+            status: payload.new.status
+          };
+          setActivities(prev => [newActivity, ...prev].slice(0, 10));
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isActive, userId]);
+
+  const loadActivities = async () => {
+    const { data, error } = await supabase
+      .from('trade_history')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(10);
+
+    if (error) {
+      console.error('Error loading activities:', error);
+      return;
+    }
+
+    if (data) {
+      const formattedActivities = data.map(trade => ({
+        id: trade.id,
+        type: trade.action === 'buy' ? 'entry' : 'exit',
+        token: trade.token_symbol,
+        action: `${trade.action.toUpperCase()} ${trade.amount_sol || 0} SOL - ${trade.status}`,
+        time: new Date(trade.created_at).toLocaleTimeString(),
+        status: trade.status
+      }));
+      setActivities(formattedActivities);
+    }
+  };
   const getIcon = (type: string) => {
     switch(type) {
       case "entry":
@@ -95,8 +131,12 @@ export const ActivityLog = ({ isActive, userId }: ActivityLogProps) => {
             <div className="flex items-center justify-center h-[150px] text-center">
               <p className="text-muted-foreground text-sm">Activity log will appear when system is active</p>
             </div>
+          ) : activities.length === 0 ? (
+            <div className="flex items-center justify-center h-[150px] text-center">
+              <p className="text-muted-foreground text-sm">No activities yet. Start monitoring to see real-time updates.</p>
+            </div>
           ) : (
-            mockActivities.map((activity, idx) => (
+            activities.map((activity, idx) => (
               <div
                 key={idx}
                 className="flex items-start gap-3 p-3 rounded-lg bg-secondary/30 border border-border/50 hover:border-primary/30 transition-all data-stream"

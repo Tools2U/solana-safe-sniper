@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { TradeConfirmDialog } from "@/components/TradeConfirmDialog";
 import { edgeFunctionLimiter } from "@/utils/rateLimit";
+import { useRealtimeMonitor } from "@/hooks/useRealtimeMonitor";
 
 interface TokenMonitorProps {
   isActive: boolean;
@@ -17,10 +18,18 @@ interface TokenMonitorProps {
 
 export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
   const { connected } = useWallet();
+  const { tokens: realtimeTokens, connected: wsConnected } = useRealtimeMonitor(isActive);
   const [tokens, setTokens] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedToken, setSelectedToken] = useState<any>(null);
   const [showConfirm, setShowConfirm] = useState(false);
+
+  // Merge realtime tokens with existing
+  useEffect(() => {
+    if (realtimeTokens.length > 0) {
+      setTokens(realtimeTokens);
+    }
+  }, [realtimeTokens]);
 
   const fetchTokens = async () => {
     if (!isActive) return;
@@ -117,7 +126,7 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </Button>
           <Badge variant="outline" className="font-mono text-xs animate-pulse">
-            {isActive ? 'LIVE' : 'PAUSED'}
+            {wsConnected ? 'LIVE' : isActive ? 'CONNECTING' : 'PAUSED'}
           </Badge>
         </div>
       </div>
