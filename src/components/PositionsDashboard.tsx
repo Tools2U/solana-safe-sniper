@@ -2,8 +2,21 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { TrendingUp, TrendingDown, Target, Shield, ExternalLink, RefreshCw } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
+import { 
+  TrendingUp, 
+  TrendingDown, 
+  Target, 
+  Shield, 
+  ExternalLink, 
+  RefreshCw, 
+  X,
+  AlertCircle,
+  PieChart
+} from "lucide-react";
 import { useState, useEffect } from "react";
+import { useWallet } from '@solana/wallet-adapter-react';
+import { Connection, VersionedTransaction } from '@solana/web3.js';
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { edgeFunctionLimiter } from "@/utils/rateLimit";
@@ -22,6 +35,7 @@ interface PositionWithMetrics extends Position {
   currentValueSol: number | null;
   percentChange: number | null;
   loading: boolean;
+  closing: boolean;
 }
 
 interface PositionsDashboardProps {
@@ -33,6 +47,7 @@ interface PositionsDashboardProps {
 }
 
 export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) => {
+  const { publicKey, signTransaction } = useWallet();
   const [positions, setPositions] = useState<PositionWithMetrics[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -77,7 +92,8 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
         details: trade.details ? JSON.parse(trade.details) : null,
         currentValueSol: null,
         percentChange: null,
-        loading: true
+        loading: true,
+        closing: false
       }));
 
       setPositions(positionsWithMetrics);
@@ -139,6 +155,97 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
     ));
   };
 
+  const handleClosePosition = async (position: PositionWithMetrics) => {
+    if (!publicKey || !signTransaction) {
+      toast.error('Wallet not connected');
+      return;
+    }
+
+    try {
+      setPositions(prev => prev.map(p => 
+        p.id === position.id ? { ...p, closing: true } : p
+      ));
+
+      toast.loading(`Closing ${position.token_symbol} position...`, { 
+        id: `close-${position.token_contract}` 
+      });
+
+      await edgeFunctionLimiter.acquire();
+
+      // Get sell transaction from edge function
+      const { data: swapData, error: swapError } = await supabase.functions.invoke(
+        'execute-swap',
+        {
+          body: {
+            tokenMint: position.token_contract,
+            amountSol: position.amount_sol.toString(),
+            slippageBps: 1000, // 10% slippage
+            userPublicKey: publicKey.toString(),
+            action: 'sell'
+          }
+        }
+      );
+
+      if (swapError) throw swapError;
+
+      // Deserialize and sign transaction
+      const swapTransactionBuf = Buffer.from(swapData.swapTransaction, 'base64');
+      const transaction = VersionedTransaction.deserialize(swapTransactionBuf);
+      const signedTransaction = await signTransaction(transaction);
+
+      // Send transaction
+      const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed');
+      const signature = await connection.sendRawTransaction(signedTransaction.serialize(), {
+        skipPreflight: true,
+        maxRetries: 3
+      });
+
+      // Confirm transaction
+      const confirmation = await connection.confirmTransaction(signature, 'confirmed');
+
+      if (confirmation.value.err) {
+        throw new Error('Transaction failed');
+      }
+
+      // Update trade history
+      await supabase
+        .from('trade_history')
+        .update({
+          status: 'success',
+          details: JSON.stringify({
+            ...JSON.parse(swapData.quote),
+            signature,
+            exit_reason: 'Manual Close',
+            percent_change: position.percentChange?.toFixed(2) || '0'
+          })
+        })
+        .eq('user_id', userId)
+        .eq('token_contract', position.token_contract)
+        .eq('status', 'pending');
+
+      toast.success(`Closed ${position.token_symbol}`, {
+        id: `close-${position.token_contract}`,
+        description: `${position.percentChange !== null ? (position.percentChange >= 0 ? '+' : '') + position.percentChange.toFixed(2) + '%' : 'Position closed'}`,
+        duration: 5000
+      });
+
+      // Refresh positions
+      fetchOpenPositions();
+
+    } catch (error) {
+      console.error('[PositionsDashboard] Close error:', error);
+      
+      setPositions(prev => prev.map(p => 
+        p.id === position.id ? { ...p, closing: false } : p
+      ));
+
+      toast.error(`Failed to close ${position.token_symbol}`, {
+        id: `close-${position.token_contract}`,
+        description: error instanceof Error ? error.message : 'Transaction failed'
+      });
+    }
+  };
+
   const handleRefresh = async () => {
     setRefreshing(true);
     await fetchOpenPositions();
@@ -190,6 +297,10 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
     ? (totalPnL / positions.reduce((sum, pos) => sum + pos.entry_price_sol, 0)) * 100
     : 0;
 
+  const totalInvested = positions.reduce((sum, pos) => sum + pos.entry_price_sol, 0);
+  const winningPositions = positions.filter(p => p.percentChange !== null && p.percentChange > 0).length;
+  const losingPositions = positions.filter(p => p.percentChange !== null && p.percentChange < 0).length;
+
   return (
     <Card className="p-4 glow-border h-full">
       <div className="flex items-center justify-between mb-4">
@@ -212,27 +323,75 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
       </div>
 
       {positions.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 mb-4 p-3 rounded-lg bg-secondary/50 border border-border">
-          <div>
-            <p className="text-xs text-muted-foreground mb-1">Total P&L</p>
-            <p className={`text-xl font-bold font-mono ${totalPnL >= 0 ? 'text-success' : 'text-destructive'}`}>
-              {totalPnL >= 0 ? '+' : ''}{totalPnL.toFixed(4)} SOL
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground mb-1">Total P&L %</p>
-            <div className="flex items-center gap-2">
-              {totalPnLPercent >= 0 ? (
-                <TrendingUp className="w-5 h-5 text-success" />
-              ) : (
-                <TrendingDown className="w-5 h-5 text-destructive" />
-              )}
-              <p className={`text-xl font-bold font-mono ${totalPnLPercent >= 0 ? 'text-success' : 'text-destructive'}`}>
-                {totalPnLPercent >= 0 ? '+' : ''}{totalPnLPercent.toFixed(2)}%
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 p-3 rounded-lg bg-secondary/50 border border-border">
+            <div>
+              <p className="text-xs text-muted-foreground mb-1">Total P&L</p>
+              <p className={`text-xl font-bold font-mono ${totalPnL >= 0 ? 'text-success' : 'text-destructive'}`}>
+                {totalPnL >= 0 ? '+' : ''}{totalPnL.toFixed(4)} SOL
               </p>
             </div>
+            <div>
+              <p className="text-xs text-muted-foreground mb-1">Total P&L %</p>
+              <div className="flex items-center gap-2">
+                {totalPnLPercent >= 0 ? (
+                  <TrendingUp className="w-5 h-5 text-success" />
+                ) : (
+                  <TrendingDown className="w-5 h-5 text-destructive" />
+                )}
+                <p className={`text-xl font-bold font-mono ${totalPnLPercent >= 0 ? 'text-success' : 'text-destructive'}`}>
+                  {totalPnLPercent >= 0 ? '+' : ''}{totalPnLPercent.toFixed(2)}%
+                </p>
+              </div>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground mb-1">Total Invested</p>
+              <p className="text-xl font-bold font-mono text-primary">
+                {totalInvested.toFixed(4)} SOL
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground mb-1">Win Rate</p>
+              <div className="flex items-center gap-2">
+                <PieChart className="w-5 h-5 text-muted-foreground" />
+                <p className="text-xl font-bold font-mono">
+                  {positions.length > 0 
+                    ? `${((winningPositions / positions.length) * 100).toFixed(0)}%`
+                    : '0%'}
+                </p>
+              </div>
+            </div>
           </div>
-        </div>
+
+          <div className="mb-4 p-3 rounded-lg bg-secondary/50 border border-border">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs text-muted-foreground">Portfolio Allocation</p>
+              <div className="flex gap-2 text-xs">
+                <span className="text-success">Win: {winningPositions}</span>
+                <span className="text-destructive">Loss: {losingPositions}</span>
+              </div>
+            </div>
+            <div className="flex gap-1 h-2 rounded-full overflow-hidden bg-muted">
+              {positions.map((pos, idx) => {
+                const percentage = (pos.entry_price_sol / totalInvested) * 100;
+                const color = pos.percentChange === null 
+                  ? 'bg-muted-foreground'
+                  : pos.percentChange >= 0 
+                    ? 'bg-success' 
+                    : 'bg-destructive';
+                
+                return (
+                  <div 
+                    key={idx}
+                    className={color}
+                    style={{ width: `${percentage}%` }}
+                    title={`${pos.token_symbol}: ${percentage.toFixed(1)}%`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        </>
       )}
 
       <ScrollArea className="h-[450px]">
@@ -262,6 +421,14 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
               const takeProfitHit = config && position.percentChange !== null 
                 && position.percentChange >= config.take_profit_percent;
 
+              const nearStopLoss = config && position.percentChange !== null 
+                && !stopLossHit
+                && position.percentChange <= (config.stop_loss_percent * 1.2);
+              
+              const nearTakeProfit = config && position.percentChange !== null 
+                && !takeProfitHit
+                && position.percentChange >= (config.take_profit_percent * 0.8);
+
               return (
                 <div
                   key={position.id}
@@ -274,14 +441,40 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
                         {position.loading && (
                           <RefreshCw className="w-3 h-3 animate-spin text-muted-foreground" />
                         )}
+                        {(nearStopLoss || nearTakeProfit) && !position.loading && (
+                          <Badge variant="outline" className="text-xs">
+                            <AlertCircle className="w-3 h-3 mr-1" />
+                            {nearStopLoss ? 'Near SL' : 'Near TP'}
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-xs text-muted-foreground font-mono break-all">
                         {position.token_contract.slice(0, 8)}...{position.token_contract.slice(-8)}
                       </p>
                     </div>
-                    <Button size="sm" variant="ghost" className="h-6 w-6 p-0">
-                      <ExternalLink className="w-3 h-3" />
-                    </Button>
+                    <div className="flex gap-1">
+                      <Button 
+                        size="sm" 
+                        variant="ghost" 
+                        className="h-6 w-6 p-0"
+                        disabled={position.closing}
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                      </Button>
+                      <Button 
+                        size="sm" 
+                        variant="ghost" 
+                        className="h-6 w-6 p-0 hover:bg-destructive/20 hover:text-destructive"
+                        onClick={() => handleClosePosition(position)}
+                        disabled={position.closing || !publicKey}
+                      >
+                        {position.closing ? (
+                          <RefreshCw className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <X className="w-3 h-3" />
+                        )}
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3 mb-3">
@@ -327,8 +520,8 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
                   </div>
 
                   {config && (
-                    <div className="grid grid-cols-2 gap-2 mb-2">
-                      <div className={`p-2 rounded border ${stopLossHit ? 'border-destructive bg-destructive/10' : 'border-border'}`}>
+                    <div className="grid grid-cols-2 gap-2 mb-3">
+                      <div className={`p-2 rounded border ${stopLossHit ? 'border-destructive bg-destructive/10' : nearStopLoss ? 'border-warning bg-warning/5' : 'border-border'}`}>
                         <div className="flex items-center gap-1 mb-1">
                           <Shield className="w-3 h-3 text-destructive" />
                           <p className="text-xs font-semibold">Stop Loss</p>
@@ -339,8 +532,14 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
                         {stopLossHit && (
                           <Badge variant="destructive" className="text-xs mt-1">TRIGGERED</Badge>
                         )}
+                        {nearStopLoss && !stopLossHit && position.percentChange !== null && (
+                          <Progress 
+                            value={Math.abs((position.percentChange / config.stop_loss_percent) * 100)} 
+                            className="h-1 mt-1"
+                          />
+                        )}
                       </div>
-                      <div className={`p-2 rounded border ${takeProfitHit ? 'border-success bg-success/10' : 'border-border'}`}>
+                      <div className={`p-2 rounded border ${takeProfitHit ? 'border-success bg-success/10' : nearTakeProfit ? 'border-warning bg-warning/5' : 'border-border'}`}>
                         <div className="flex items-center gap-1 mb-1">
                           <Target className="w-3 h-3 text-success" />
                           <p className="text-xs font-semibold">Take Profit</p>
@@ -350,6 +549,12 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
                         </p>
                         {takeProfitHit && (
                           <Badge variant="default" className="text-xs mt-1 bg-success">TRIGGERED</Badge>
+                        )}
+                        {nearTakeProfit && !takeProfitHit && position.percentChange !== null && (
+                          <Progress 
+                            value={(position.percentChange / config.take_profit_percent) * 100} 
+                            className="h-1 mt-1"
+                          />
                         )}
                       </div>
                     </div>
