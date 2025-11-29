@@ -1,0 +1,252 @@
+import { useEffect, useRef } from 'react';
+import { useWallet } from '@solana/wallet-adapter-react';
+import { Connection, VersionedTransaction } from '@solana/web3.js';
+import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
+import { edgeFunctionLimiter } from '@/utils/rateLimit';
+
+interface Position {
+  id: string;
+  token_contract: string;
+  token_symbol: string;
+  entry_price_sol: number;
+  amount_sol: number;
+  created_at: string;
+}
+
+interface MonitorConfig {
+  stop_loss_percent: number;
+  take_profit_percent: number;
+}
+
+export const usePositionMonitor = (
+  userId: string,
+  config: MonitorConfig | null,
+  isActive: boolean
+) => {
+  const { publicKey, signTransaction } = useWallet();
+  const monitorInterval = useRef<NodeJS.Timeout | null>(null);
+  const activePositions = useRef<Map<string, Position>>(new Map());
+
+  const fetchOpenPositions = async () => {
+    const { data: buyTrades, error } = await supabase
+      .from('trade_history')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('action', 'buy')
+      .eq('status', 'success')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('[usePositionMonitor] Error fetching trades:', error);
+      return [];
+    }
+
+    // Filter out positions that have been sold
+    const { data: sellTrades } = await supabase
+      .from('trade_history')
+      .select('token_contract')
+      .eq('user_id', userId)
+      .eq('action', 'sell')
+      .eq('status', 'success');
+
+    const soldTokens = new Set(sellTrades?.map(t => t.token_contract) || []);
+    
+    const openPositions = buyTrades?.filter(
+      trade => !soldTokens.has(trade.token_contract)
+    ) || [];
+
+    return openPositions.map(trade => ({
+      id: trade.id,
+      token_contract: trade.token_contract,
+      token_symbol: trade.token_symbol,
+      entry_price_sol: trade.amount_sol || 0,
+      amount_sol: trade.amount_sol || 0,
+      created_at: trade.created_at
+    }));
+  };
+
+  const getCurrentPrice = async (tokenMint: string, amountSol: number) => {
+    try {
+      await edgeFunctionLimiter.acquire();
+      
+      const SOL_MINT = 'So11111111111111111111111111111111111111112';
+      const amountInLamports = Math.floor(amountSol * 1_000_000_000);
+
+      const quoteUrl = `https://quote-api.jup.ag/v6/quote?inputMint=${SOL_MINT}&outputMint=${tokenMint}&amount=${amountInLamports}&slippageBps=500`;
+      
+      const response = await fetch(quoteUrl);
+      const data = await response.json();
+
+      if (data.error) {
+        console.error('[usePositionMonitor] Quote error:', data.error);
+        return null;
+      }
+
+      // Calculate current value in SOL
+      const outputAmount = parseFloat(data.outAmount);
+      const currentValueSol = outputAmount / 1_000_000_000;
+
+      return currentValueSol;
+    } catch (error) {
+      console.error('[usePositionMonitor] Error getting price:', error);
+      return null;
+    }
+  };
+
+  const executeSell = async (position: Position, reason: string, percentChange: number) => {
+    if (!publicKey || !signTransaction) {
+      console.error('[usePositionMonitor] Wallet not connected');
+      return;
+    }
+
+    try {
+      console.log(`[usePositionMonitor] Executing sell for ${position.token_symbol}: ${reason}`);
+      
+      await edgeFunctionLimiter.acquire();
+      
+      toast.loading(`Selling ${position.token_symbol} (${reason})...`, { 
+        id: `sell-${position.token_contract}` 
+      });
+
+      // Get sell transaction from edge function
+      const { data: swapData, error: swapError } = await supabase.functions.invoke(
+        'execute-swap',
+        {
+          body: {
+            tokenMint: position.token_contract,
+            amountSol: position.amount_sol.toString(),
+            slippageBps: 1000, // 10% slippage for exits
+            userPublicKey: publicKey.toString(),
+            action: 'sell'
+          }
+        }
+      );
+
+      if (swapError) throw swapError;
+
+      // Deserialize and sign transaction
+      const swapTransactionBuf = Buffer.from(swapData.swapTransaction, 'base64');
+      const transaction = VersionedTransaction.deserialize(swapTransactionBuf);
+      const signedTransaction = await signTransaction(transaction);
+
+      // Send transaction
+      const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed');
+      const signature = await connection.sendRawTransaction(signedTransaction.serialize(), {
+        skipPreflight: true,
+        maxRetries: 3
+      });
+
+      // Confirm transaction
+      const confirmation = await connection.confirmTransaction(signature, 'confirmed');
+
+      if (confirmation.value.err) {
+        throw new Error('Transaction failed');
+      }
+
+      // Update trade history
+      await supabase
+        .from('trade_history')
+        .update({
+          status: 'success',
+          details: JSON.stringify({
+            ...JSON.parse(swapData.quote),
+            signature,
+            exit_reason: reason,
+            percent_change: percentChange.toFixed(2)
+          })
+        })
+        .eq('user_id', userId)
+        .eq('token_contract', position.token_contract)
+        .eq('status', 'pending');
+
+      toast.success(`Sold ${position.token_symbol}`, {
+        id: `sell-${position.token_contract}`,
+        description: `${reason} | ${percentChange > 0 ? '+' : ''}${percentChange.toFixed(2)}%`,
+        duration: 5000
+      });
+
+      // Remove from active positions
+      activePositions.current.delete(position.token_contract);
+
+    } catch (error) {
+      console.error('[usePositionMonitor] Sell error:', error);
+      
+      await supabase
+        .from('trade_history')
+        .update({ status: 'failed' })
+        .eq('user_id', userId)
+        .eq('token_contract', position.token_contract)
+        .eq('status', 'pending');
+
+      toast.error(`Failed to sell ${position.token_symbol}`, {
+        id: `sell-${position.token_contract}`,
+        description: error instanceof Error ? error.message : 'Transaction failed'
+      });
+    }
+  };
+
+  const monitorPositions = async () => {
+    if (!config || !isActive || !publicKey) return;
+
+    const positions = await fetchOpenPositions();
+    
+    for (const position of positions) {
+      activePositions.current.set(position.token_contract, position);
+
+      const currentValue = await getCurrentPrice(
+        position.token_contract,
+        position.entry_price_sol
+      );
+
+      if (!currentValue) continue;
+
+      const percentChange = ((currentValue - position.entry_price_sol) / position.entry_price_sol) * 100;
+
+      console.log(`[usePositionMonitor] ${position.token_symbol}: ${percentChange.toFixed(2)}%`);
+
+      // Check stop-loss
+      if (percentChange <= config.stop_loss_percent) {
+        await executeSell(position, '🛑 Stop Loss Hit', percentChange);
+        continue;
+      }
+
+      // Check take-profit
+      if (percentChange >= config.take_profit_percent) {
+        await executeSell(position, '🎯 Take Profit Hit', percentChange);
+        continue;
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!isActive || !config || !publicKey) {
+      if (monitorInterval.current) {
+        clearInterval(monitorInterval.current);
+        monitorInterval.current = null;
+      }
+      return;
+    }
+
+    console.log('[usePositionMonitor] Starting position monitor...');
+    
+    // Initial check
+    monitorPositions();
+
+    // Monitor every 30 seconds
+    monitorInterval.current = setInterval(() => {
+      monitorPositions();
+    }, 30000);
+
+    return () => {
+      if (monitorInterval.current) {
+        clearInterval(monitorInterval.current);
+      }
+    };
+  }, [isActive, config, publicKey, userId]);
+
+  return { 
+    monitorPositions,
+    activePositionsCount: activePositions.current.size
+  };
+};
