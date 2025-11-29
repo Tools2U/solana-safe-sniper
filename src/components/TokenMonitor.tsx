@@ -11,6 +11,7 @@ import { TradeConfirmDialog } from "@/components/TradeConfirmDialog";
 import { edgeFunctionLimiter } from "@/utils/rateLimit";
 import { useRealtimeMonitor } from "@/hooks/useRealtimeMonitor";
 import { useAutoSnipe } from "@/hooks/useAutoSnipe";
+import { usePositionMonitor } from "@/hooks/usePositionMonitor";
 
 interface TokenMonitorProps {
   isActive: boolean;
@@ -43,6 +44,16 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
 
   // Auto-snipe hook
   const { analyzeAndExecute } = useAutoSnipe(userId, config, isActive);
+
+  // Position monitor for stop-loss and take-profit
+  const { activePositionsCount } = usePositionMonitor(
+    userId, 
+    config ? {
+      stop_loss_percent: config.stop_loss_percent,
+      take_profit_percent: config.take_profit_percent
+    } : null,
+    isActive
+  );
 
   // Real-time monitor with auto-snipe callback
   const { tokens: realtimeTokens, connected: wsConnected } = useRealtimeMonitor(
@@ -158,6 +169,11 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
           <Badge variant="outline" className="font-mono text-xs animate-pulse">
             {wsConnected ? 'LIVE' : isActive ? 'CONNECTING' : 'PAUSED'}
           </Badge>
+          {activePositionsCount > 0 && (
+            <Badge variant="secondary" className="font-mono text-xs">
+              {activePositionsCount} Position{activePositionsCount > 1 ? 's' : ''}
+            </Badge>
+          )}
         </div>
       </div>
 
