@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -9,12 +9,33 @@ import { WalletTracker } from "@/components/WalletTracker";
 import { ActivityLog } from "@/components/ActivityLog";
 import { SystemStatus } from "@/components/SystemStatus";
 import { WalletConnect } from "@/components/WalletConnect";
+import { PositionsDashboard } from "@/components/PositionsDashboard";
 import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 
 const Index = () => {
   const { user, loading, signOut } = useAuth();
   const [showConfig, setShowConfig] = useState(false);
   const [isActive, setIsActive] = useState(false);
+  const [config, setConfig] = useState<any>(null);
+
+  // Load active config
+  useEffect(() => {
+    const loadConfig = async () => {
+      if (!user?.id) return;
+      
+      const { data } = await supabase
+        .from('snipe_configs')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('is_active', true)
+        .maybeSingle();
+      
+      if (data) setConfig(data);
+    };
+    
+    loadConfig();
+  }, [user?.id]);
 
   if (loading) {
     return (
@@ -86,8 +107,15 @@ const Index = () => {
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
         {/* Token Monitor - Takes 2 columns on large screens */}
-        <div className="lg:col-span-2">
+        <div className="lg:col-span-2 space-y-4">
           <TokenMonitor isActive={isActive} userId={user?.id || ""} />
+          <PositionsDashboard 
+            userId={user?.id || ""} 
+            config={config ? {
+              stop_loss_percent: config.stop_loss_percent,
+              take_profit_percent: config.take_profit_percent
+            } : null}
+          />
         </div>
 
         {/* Right Sidebar */}
