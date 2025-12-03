@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Settings, Activity, Eye, Zap, AlertTriangle, TrendingUp, LogOut } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { ConfigPanel } from "@/components/ConfigPanel";
 import { TokenMonitor } from "@/components/TokenMonitor";
 import { WalletTracker } from "@/components/WalletTracker";
@@ -14,10 +15,16 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 
 const Index = () => {
-  const { user, loading, signOut } = useAuth();
+  const navigate = useNavigate();
+  const { user, signOut } = useAuth();
   const [showConfig, setShowConfig] = useState(false);
   const [isActive, setIsActive] = useState(false);
   const [config, setConfig] = useState<any>(null);
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate('/');
+  };
 
   // Load active config
   useEffect(() => {
@@ -37,16 +44,7 @@ const Index = () => {
     loadConfig();
   }, [user?.id]);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="text-center">
-          <Zap className="w-12 h-12 text-primary mx-auto mb-4 animate-pulse" />
-          <p className="text-muted-foreground">Loading...</p>
-        </div>
-      </div>
-    );
-  }
+  // Loading is handled by ProtectedRoute wrapper
 
   return (
     <div className="min-h-screen bg-background p-4 md:p-6">
@@ -81,7 +79,7 @@ const Index = () => {
             <Button
               variant="outline"
               size="icon"
-              onClick={signOut}
+              onClick={handleSignOut}
               className="glow-border"
             >
               <LogOut className="w-4 h-4" />
