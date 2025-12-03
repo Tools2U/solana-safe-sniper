@@ -116,11 +116,34 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
       await edgeFunctionLimiter.acquire();
 
       const SOL_MINT = 'So11111111111111111111111111111111111111112';
-      const amountInLamports = Math.floor(position.entry_price_sol * 1_000_000_000);
-
-      const quoteUrl = `https://quote-api.jup.ag/v6/quote?inputMint=${SOL_MINT}&outputMint=${position.token_contract}&amount=${amountInLamports}&slippageBps=500`;
       
-      const response = await fetch(quoteUrl);
+      // Get the original tokens received from trade details
+      let tokensReceived = 0;
+      if (position.details?.outputAmount) {
+        tokensReceived = parseFloat(position.details.outputAmount);
+      }
+
+      if (tokensReceived === 0) {
+        // Fallback: estimate based on original purchase
+        // This is less accurate but works when we don't have the exact data
+        const amountInLamports = Math.floor(position.entry_price_sol * 1_000_000_000);
+        const buyQuoteUrl = `https://quote-api.jup.ag/v6/quote?inputMint=${SOL_MINT}&outputMint=${position.token_contract}&amount=${amountInLamports}&slippageBps=500`;
+        const buyResponse = await fetch(buyQuoteUrl);
+        const buyData = await buyResponse.json();
+        if (buyData.outAmount) {
+          tokensReceived = parseFloat(buyData.outAmount);
+        }
+      }
+
+      if (tokensReceived === 0) {
+        updatePositionMetrics(position.id, null, null, false);
+        return;
+      }
+
+      // Now get the sell quote: Token -> SOL
+      const sellQuoteUrl = `https://quote-api.jup.ag/v6/quote?inputMint=${position.token_contract}&outputMint=${SOL_MINT}&amount=${Math.floor(tokensReceived)}&slippageBps=500`;
+      
+      const response = await fetch(sellQuoteUrl);
       const data = await response.json();
 
       if (data.error) {
@@ -129,9 +152,8 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
         return;
       }
 
-      // Calculate current value in SOL
-      const outputAmount = parseFloat(data.outAmount);
-      const currentValueSol = outputAmount / 1_000_000_000;
+      // Current value in SOL is what we'd get if we sold now
+      const currentValueSol = parseFloat(data.outAmount) / 1_000_000_000;
       const percentChange = ((currentValueSol - position.entry_price_sol) / position.entry_price_sol) * 100;
 
       updatePositionMetrics(position.id, currentValueSol, percentChange, false);

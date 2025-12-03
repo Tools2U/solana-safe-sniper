@@ -12,6 +12,7 @@ serve(async (req) => {
   
   const solanaRpcUrl = 'https://api.mainnet-beta.solana.com';
   let isMonitoring = true;
+  let lastSignature: string | null = null;
   
   socket.onopen = () => {
     console.log('[realtime-monitor] WebSocket connection established');
@@ -45,10 +46,73 @@ serve(async (req) => {
     isMonitoring = false;
   };
 
+  const getTokenMetadata = async (mint: string) => {
+    try {
+      // Get token supply and largest holders
+      const [supplyRes, holdersRes] = await Promise.all([
+        fetch(solanaRpcUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'getTokenSupply',
+            params: [mint]
+          })
+        }),
+        fetch(solanaRpcUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'getTokenLargestAccounts',
+            params: [mint]
+          })
+        })
+      ]);
+
+      const [supplyData, holdersData] = await Promise.all([
+        supplyRes.json(),
+        holdersRes.json()
+      ]);
+
+      const supply = supplyData.result?.value?.uiAmount || 0;
+      const holders = holdersData.result?.value || [];
+      const holderCount = holders.length;
+      
+      // Calculate concentration risk
+      let topHolderPercent = 0;
+      if (holders.length > 0 && supply > 0) {
+        const topHolder = holders[0]?.uiAmount || 0;
+        topHolderPercent = (topHolder / supply) * 100;
+      }
+
+      // Calculate risk score
+      let riskScore = 50;
+      if (topHolderPercent > 50) riskScore += 30;
+      else if (topHolderPercent > 30) riskScore += 20;
+      else if (topHolderPercent > 20) riskScore += 10;
+
+      if (holderCount < 10) riskScore += 20;
+      else if (holderCount < 50) riskScore += 10;
+      else if (holderCount > 100) riskScore -= 10;
+
+      riskScore = Math.max(0, Math.min(100, riskScore));
+
+      return { holderCount, riskScore, supply, topHolderPercent };
+    } catch (error) {
+      console.error('[realtime-monitor] Error fetching metadata:', error);
+      return { holderCount: 0, riskScore: 50, supply: 0, topHolderPercent: 0 };
+    }
+  };
+
   const startMonitoring = async () => {
     while (isMonitoring && socket.readyState === WebSocket.OPEN) {
       try {
-        // Fetch recent token program transactions
+        // Monitor Raydium AMM program for new pools
+        const raydiumProgram = '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8';
+        
         const sigResponse = await fetch(solanaRpcUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -57,8 +121,8 @@ serve(async (req) => {
             id: 1,
             method: 'getSignaturesForAddress',
             params: [
-              'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
-              { limit: 5 }
+              raydiumProgram,
+              { limit: 10 }
             ]
           })
         });
@@ -66,63 +130,76 @@ serve(async (req) => {
         const sigData = await sigResponse.json();
         
         if (sigData.result && sigData.result.length > 0) {
-          // Process first transaction for token data
-          const sig = sigData.result[0];
-          
-          const txResponse = await fetch(solanaRpcUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              jsonrpc: '2.0',
-              id: 1,
-              method: 'getTransaction',
-              params: [sig.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]
-            })
-          });
+          for (const sig of sigData.result) {
+            // Skip if we've seen this signature
+            if (sig.signature === lastSignature) continue;
+            
+            const txResponse = await fetch(solanaRpcUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'getTransaction',
+                params: [sig.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]
+              })
+            });
 
-          const txData = await txResponse.json();
-          
-          if (txData.result?.meta?.postTokenBalances?.length > 0) {
-            const tokenBalance = txData.result.meta.postTokenBalances[0];
-            const blockTime = txData.result.blockTime;
-            const instructions = txData.result.transaction.message.instructions || [];
+            const txData = await txResponse.json();
             
-            // Detect Raydium or Pump.fun
-            let platform = 'Unknown';
-            let liquidity_sol = Math.random() * 100;
-            
-            // Check program IDs for platform detection
-            for (const ix of instructions) {
-              const programId = ix.programId?.toString() || '';
+            if (txData.result?.meta?.postTokenBalances?.length > 0) {
+              const tokenBalances = txData.result.meta.postTokenBalances;
+              const blockTime = txData.result.blockTime;
               
-              // Raydium AMM program
-              if (programId === '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8') {
-                platform = 'Raydium';
-                liquidity_sol = Math.random() * 50 + 10; // 10-60 SOL typical for Raydium
-              }
-              // Pump.fun program (example - adjust with actual program ID)
-              else if (programId.includes('Pump') || programId.includes('pump')) {
-                platform = 'Pump.fun';
-                liquidity_sol = Math.random() * 20 + 5; // 5-25 SOL typical for Pump.fun
+              // Look for new token mints (not SOL)
+              const SOL_MINT = 'So11111111111111111111111111111111111111112';
+              const tokenMint = tokenBalances.find((tb: any) => 
+                tb.mint !== SOL_MINT && tb.mint
+              );
+
+              if (tokenMint) {
+                // Get token metadata
+                const metadata = await getTokenMetadata(tokenMint.mint);
+                
+                // Estimate liquidity from pre/post balances
+                const preBalances = txData.result.meta.preBalances || [];
+                const postBalances = txData.result.meta.postBalances || [];
+                let liquiditySol = 0;
+                
+                for (let i = 0; i < preBalances.length; i++) {
+                  const diff = Math.abs(postBalances[i] - preBalances[i]);
+                  if (diff > liquiditySol) {
+                    liquiditySol = diff / 1_000_000_000; // Convert lamports to SOL
+                  }
+                }
+
+                // Only send tokens with meaningful liquidity
+                if (liquiditySol > 0.5) {
+                  const token = {
+                    contract: tokenMint.mint,
+                    symbol: `TOKEN${tokenMint.mint.slice(0, 4).toUpperCase()}`,
+                    name: `Raydium Token ${tokenMint.mint.slice(0, 8)}`,
+                    liquidity_sol: liquiditySol,
+                    holder_count: metadata.holderCount,
+                    risk_score: metadata.riskScore,
+                    created_at: new Date(blockTime * 1000).toISOString(),
+                    signature: sig.signature,
+                    platform: 'Raydium',
+                    top_holder_percent: metadata.topHolderPercent
+                  };
+
+                  console.log('[realtime-monitor] New token detected:', token.symbol, token.contract);
+
+                  socket.send(JSON.stringify({
+                    type: 'token_detected',
+                    token
+                  }));
+                }
               }
             }
             
-            const token = {
-              contract: tokenBalance.mint,
-              symbol: `${platform === 'Raydium' ? 'RAY' : platform === 'Pump.fun' ? 'PUMP' : 'TOKEN'}${Date.now() % 1000}`,
-              name: `${platform} Token ${Date.now() % 1000}`,
-              liquidity_sol,
-              holder_count: Math.floor(Math.random() * 1000) + 100,
-              risk_score: platform === 'Raydium' ? Math.floor(Math.random() * 60) : Math.floor(Math.random() * 80) + 20,
-              created_at: new Date(blockTime * 1000).toISOString(),
-              signature: sig.signature,
-              platform
-            };
-
-            socket.send(JSON.stringify({
-              type: 'token_detected',
-              token
-            }));
+            lastSignature = sigData.result[0].signature;
+            break; // Process one at a time
           }
         }
 
@@ -132,8 +209,8 @@ serve(async (req) => {
           timestamp: new Date().toISOString()
         }));
 
-        // Wait 5 seconds before next check
-        await new Promise(resolve => setTimeout(resolve, 5000));
+        // Wait 3 seconds before next check
+        await new Promise(resolve => setTimeout(resolve, 3000));
         
       } catch (error) {
         console.error('[realtime-monitor] Monitoring error:', error);

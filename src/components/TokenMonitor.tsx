@@ -5,6 +5,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Activity, TrendingUp, AlertTriangle, RefreshCw, ExternalLink } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useWallet } from '@solana/wallet-adapter-react';
+import { Connection, VersionedTransaction } from '@solana/web3.js';
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { TradeConfirmDialog } from "@/components/TradeConfirmDialog";
@@ -19,7 +20,7 @@ interface TokenMonitorProps {
 }
 
 export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
-  const { connected } = useWallet();
+  const { connected, publicKey, signTransaction } = useWallet();
   const [tokens, setTokens] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedToken, setSelectedToken] = useState<any>(null);
@@ -107,20 +108,81 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
   };
 
   const handleConfirmTrade = async () => {
-    if (!selectedToken || !connected) return;
+    if (!selectedToken || !connected || !publicKey || !signTransaction) return;
 
     setShowConfirm(false);
     toast.loading('Preparing transaction...', { id: 'trade' });
 
     try {
-      // In production, this would create and sign a real transaction
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      
-      toast.success(`Trade prepared for ${selectedToken.symbol}`, { id: 'trade' });
-      toast.info('Review and sign the transaction in your wallet');
+      const tradeAmount = config?.max_trade_size_sol || 0.1;
+      const slippage = config?.max_slippage_percent ? Math.floor(config.max_slippage_percent * 100) : 500;
+
+      // Get swap transaction from edge function
+      const { data: swapData, error: swapError } = await supabase.functions.invoke(
+        'execute-swap',
+        {
+          body: {
+            tokenMint: selectedToken.contract,
+            amountSol: tradeAmount.toString(),
+            slippageBps: slippage,
+            userPublicKey: publicKey.toString(),
+            action: 'buy'
+          }
+        }
+      );
+
+      if (swapError) throw swapError;
+
+      toast.loading('Please sign the transaction in your wallet...', { id: 'trade' });
+
+      // Deserialize and sign transaction
+      const swapTransactionBuf = Buffer.from(swapData.swapTransaction, 'base64');
+      const transaction = VersionedTransaction.deserialize(swapTransactionBuf);
+      const signedTransaction = await signTransaction(transaction);
+
+      toast.loading('Broadcasting transaction...', { id: 'trade' });
+
+      // Send transaction
+      const connection = new Connection('https://api.mainnet-beta.solana.com', 'confirmed');
+      const signature = await connection.sendRawTransaction(signedTransaction.serialize(), {
+        skipPreflight: true,
+        maxRetries: 3
+      });
+
+      toast.loading('Confirming transaction...', { id: 'trade' });
+
+      // Confirm transaction
+      const confirmation = await connection.confirmTransaction(signature, 'confirmed');
+
+      if (confirmation.value.err) {
+        throw new Error('Transaction failed on-chain');
+      }
+
+      // Update trade history
+      await supabase
+        .from('trade_history')
+        .update({
+          status: 'success',
+          details: JSON.stringify({
+            ...swapData.quote,
+            signature
+          })
+        })
+        .eq('user_id', userId)
+        .eq('token_contract', selectedToken.contract)
+        .eq('status', 'pending');
+
+      toast.success(`Successfully bought ${selectedToken.symbol}!`, { 
+        id: 'trade',
+        description: `TX: ${signature.slice(0, 8)}...`
+      });
+
     } catch (error) {
       console.error('Trade error:', error);
-      toast.error('Failed to prepare trade', { id: 'trade' });
+      toast.error('Trade failed', { 
+        id: 'trade',
+        description: error instanceof Error ? error.message : 'Unknown error'
+      });
     }
   };
 

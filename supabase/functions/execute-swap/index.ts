@@ -43,25 +43,61 @@ serve(async (req) => {
       throw new Error('Unauthorized');
     }
 
-    // SOL mint address
     const SOL_MINT = 'So11111111111111111111111111111111111111112';
+    const solanaRpcUrl = 'https://api.mainnet-beta.solana.com';
     
-    // Convert SOL to lamports (1 SOL = 1,000,000,000 lamports)
-    const amountInLamports = Math.floor(parseFloat(amountSol) * 1_000_000_000);
+    let inputMint: string;
+    let outputMint: string;
+    let amount: number;
 
-    let inputMint = SOL_MINT;
-    let outputMint = tokenMint;
-    let amount = amountInLamports;
-
-    if (action === 'sell') {
-      // For selling, we swap token -> SOL
+    if (action === 'buy') {
+      // Buy: SOL -> Token
+      inputMint = SOL_MINT;
+      outputMint = tokenMint;
+      amount = Math.floor(parseFloat(amountSol) * 1_000_000_000); // Convert SOL to lamports
+    } else {
+      // Sell: Token -> SOL
       inputMint = tokenMint;
       outputMint = SOL_MINT;
-      // Amount should be in token's smallest unit
-      // For now, we'll use the same amount, but in production this needs token decimals
+      
+      // For selling, we need to get the user's token balance
+      console.log('[execute-swap] Fetching token accounts for sell...');
+      
+      const tokenAccountsResponse = await fetch(solanaRpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'getTokenAccountsByOwner',
+          params: [
+            userPublicKey,
+            { mint: tokenMint },
+            { encoding: 'jsonParsed' }
+          ]
+        })
+      });
+
+      const tokenAccountsData = await tokenAccountsResponse.json();
+      
+      if (!tokenAccountsData.result?.value?.length) {
+        throw new Error('No token balance found for this token');
+      }
+
+      const tokenAccount = tokenAccountsData.result.value[0];
+      const tokenAmount = tokenAccount.account.data.parsed.info.tokenAmount;
+      
+      if (!tokenAmount || tokenAmount.uiAmount === 0) {
+        throw new Error('Zero token balance');
+      }
+
+      // Use the raw amount (smallest unit)
+      amount = parseInt(tokenAmount.amount);
+      console.log('[execute-swap] Selling token amount:', tokenAmount.uiAmount, 'raw:', amount);
     }
 
     console.log('[execute-swap] Fetching quote from Jupiter...');
+    console.log('[execute-swap] Input:', inputMint, 'Output:', outputMint, 'Amount:', amount);
 
     // Get quote from Jupiter V6
     const quoteUrl = `https://quote-api.jup.ag/v6/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amount}&slippageBps=${slippageBps || 500}`;
@@ -104,6 +140,11 @@ serve(async (req) => {
 
     console.log('[execute-swap] Swap transaction prepared');
 
+    // Calculate SOL amount for logging
+    const amountSolForLog = action === 'buy' 
+      ? parseFloat(amountSol) 
+      : parseFloat(quoteData.outAmount) / 1_000_000_000;
+
     // Log the trade attempt
     const { error: logError } = await supabase
       .from('trade_history')
@@ -112,10 +153,11 @@ serve(async (req) => {
         token_contract: tokenMint,
         token_symbol: 'TOKEN',
         action,
-        amount_sol: parseFloat(amountSol),
+        amount_sol: amountSolForLog,
         status: 'pending',
         details: JSON.stringify({
-          expectedOutput: quoteData.outAmount,
+          inputAmount: quoteData.inAmount,
+          outputAmount: quoteData.outAmount,
           priceImpact: quoteData.priceImpactPct,
           route: quoteData.routePlan?.[0]?.swapInfo?.label || 'Jupiter'
         })

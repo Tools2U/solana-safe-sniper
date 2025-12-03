@@ -1,1 +1,10 @@
 project_id = "sjiedjkmknzdmpwxqftw"
+
+[functions.realtime-monitor]
+verify_jwt = false
+
+[functions.monitor-tokens]
+verify_jwt = false
+
+[functions.analyze-token]
+verify_jwt = false

@@ -14,12 +14,25 @@ import { PositionsDashboard } from "@/components/PositionsDashboard";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 
+interface DashboardStats {
+  tokensScanned: number;
+  walletsTracked: number;
+  successRate: number;
+  riskAlerts: number;
+}
+
 const Index = () => {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
   const [showConfig, setShowConfig] = useState(false);
   const [isActive, setIsActive] = useState(false);
   const [config, setConfig] = useState<any>(null);
+  const [stats, setStats] = useState<DashboardStats>({
+    tokensScanned: 0,
+    walletsTracked: 0,
+    successRate: 0,
+    riskAlerts: 0
+  });
 
   const handleSignOut = async () => {
     await signOut();
@@ -42,6 +55,63 @@ const Index = () => {
     };
     
     loadConfig();
+  }, [user?.id]);
+
+  // Load dashboard stats
+  useEffect(() => {
+    const loadStats = async () => {
+      if (!user?.id) return;
+      
+      try {
+        // Get tracked wallets count
+        const { count: walletsCount } = await supabase
+          .from('tracked_wallets')
+          .select('*', { count: 'exact', head: true })
+          .eq('user_id', user.id)
+          .eq('is_active', true);
+
+        // Get trade history for success rate
+        const { data: trades } = await supabase
+          .from('trade_history')
+          .select('status')
+          .eq('user_id', user.id);
+
+        const totalTrades = trades?.length || 0;
+        const successfulTrades = trades?.filter(t => t.status === 'success').length || 0;
+        const failedTrades = trades?.filter(t => t.status === 'failed').length || 0;
+        const successRate = totalTrades > 0 ? (successfulTrades / totalTrades) * 100 : 0;
+
+        setStats({
+          tokensScanned: totalTrades,
+          walletsTracked: walletsCount || 0,
+          successRate,
+          riskAlerts: failedTrades
+        });
+      } catch (error) {
+        console.error('Error loading stats:', error);
+      }
+    };
+
+    loadStats();
+
+    // Subscribe to trade updates
+    const channel = supabase
+      .channel('stats-updates')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'trade_history',
+          filter: `user_id=eq.${user?.id}`
+        },
+        () => loadStats()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [user?.id]);
 
   // Loading is handled by ProtectedRoute wrapper
@@ -131,9 +201,9 @@ const Index = () => {
         <Card className="p-4 glow-border">
           <div className="flex items-center gap-2 mb-2">
             <Activity className="w-4 h-4 text-primary" />
-            <span className="text-xs text-muted-foreground">Tokens Scanned</span>
+            <span className="text-xs text-muted-foreground">Total Trades</span>
           </div>
-          <p className="text-2xl font-bold font-mono text-primary">1,247</p>
+          <p className="text-2xl font-bold font-mono text-primary">{stats.tokensScanned.toLocaleString()}</p>
         </Card>
 
         <Card className="p-4 glow-border">
@@ -141,7 +211,7 @@ const Index = () => {
             <Eye className="w-4 h-4 text-primary" />
             <span className="text-xs text-muted-foreground">Wallets Tracked</span>
           </div>
-          <p className="text-2xl font-bold font-mono text-primary">8</p>
+          <p className="text-2xl font-bold font-mono text-primary">{stats.walletsTracked}</p>
         </Card>
 
         <Card className="p-4 glow-border">
@@ -149,15 +219,15 @@ const Index = () => {
             <TrendingUp className="w-4 h-4 text-success" />
             <span className="text-xs text-muted-foreground">Success Rate</span>
           </div>
-          <p className="text-2xl font-bold font-mono text-success">78.3%</p>
+          <p className="text-2xl font-bold font-mono text-success">{stats.successRate.toFixed(1)}%</p>
         </Card>
 
         <Card className="p-4 glow-border">
           <div className="flex items-center gap-2 mb-2">
             <AlertTriangle className="w-4 h-4 text-warning" />
-            <span className="text-xs text-muted-foreground">Risk Alerts</span>
+            <span className="text-xs text-muted-foreground">Failed Trades</span>
           </div>
-          <p className="text-2xl font-bold font-mono text-warning">3</p>
+          <p className="text-2xl font-bold font-mono text-warning">{stats.riskAlerts}</p>
         </Card>
       </div>
     </div>
