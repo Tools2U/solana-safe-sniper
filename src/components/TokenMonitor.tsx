@@ -29,6 +29,8 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
 
   // Load config
   useEffect(() => {
+    if (!userId) return;
+    
     const loadConfig = async () => {
       const { data } = await supabase
         .from('snipe_configs')
@@ -187,6 +189,8 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
   };
 
   useEffect(() => {
+    if (!userId) return;
+    
     fetchTokens();
     
     // Refresh every 30 seconds if active
@@ -194,7 +198,7 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [isActive]);
+  }, [isActive, userId]);
 
   return (
     <>

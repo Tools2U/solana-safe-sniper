@@ -220,7 +220,7 @@ export const usePositionMonitor = (
   };
 
   useEffect(() => {
-    if (!isActive || !config || !publicKey) {
+    if (!isActive || !config || !publicKey || !userId) {
       if (monitorInterval.current) {
         clearInterval(monitorInterval.current);
         monitorInterval.current = null;

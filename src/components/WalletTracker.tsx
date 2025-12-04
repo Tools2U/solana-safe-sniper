@@ -28,6 +28,8 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!userId) return;
+    
     loadWallets();
 
     // Subscribe to realtime updates
@@ -105,6 +107,11 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
   };
 
   const loadWallets = async () => {
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
+    
     try {
       const { data, error } = await supabase
         .from('tracked_wallets')

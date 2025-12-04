@@ -53,6 +53,11 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchOpenPositions = async () => {
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
+    
     try {
       // Get all successful buy trades
       const { data: buyTrades, error: buyError } = await supabase
@@ -276,6 +281,8 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
   };
 
   useEffect(() => {
+    if (!userId) return;
+    
     fetchOpenPositions();
 
     // Set up realtime subscription for trade_history
