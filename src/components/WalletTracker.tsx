@@ -85,7 +85,19 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
           .update({ total_trades: newCount })
           .eq('id', wallet.id);
 
-        toast.info(`${wallet.label} - ${data.transactions.length} new transactions`);
+        // Check for token swaps in recent transactions
+        const swapTx = data.transactions.find((tx: any) => tx.tokenSwap);
+        if (swapTx) {
+          toast.info(`${wallet.label} - New swap detected!`, {
+            description: `Token: ${swapTx.tokenSymbol || 'Unknown'}`,
+            action: {
+              label: 'View',
+              onClick: () => window.open(`https://solscan.io/tx/${swapTx.signature}`, '_blank')
+            }
+          });
+        } else {
+          toast.info(`${wallet.label} - ${data.transactions.length} new transactions`);
+        }
       }
     } catch (error) {
       console.error('Error checking wallet activity:', error);
@@ -234,9 +246,12 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
                 <div className="flex items-start justify-between mb-2">
                   <div className="flex-1">
                     <p className="font-bold text-sm mb-1">{wallet.label}</p>
-                    <p className="text-xs text-muted-foreground font-mono break-all">
-                      {wallet.wallet_address}
-                    </p>
+                    <button
+                      onClick={() => window.open(`https://solscan.io/account/${wallet.wallet_address}`, '_blank')}
+                      className="text-xs text-muted-foreground font-mono break-all hover:text-primary transition-colors cursor-pointer text-left"
+                    >
+                      {wallet.wallet_address.slice(0, 8)}...{wallet.wallet_address.slice(-8)}
+                    </button>
                   </div>
                   <Button
                     size="icon"

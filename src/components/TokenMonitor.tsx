@@ -312,7 +312,11 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
                     >
                       {connected ? 'Execute Trade' : 'Connect Wallet'}
                     </Button>
-                    <Button size="sm" variant="outline">
+                    <Button 
+                      size="sm" 
+                      variant="outline"
+                      onClick={() => window.open(`https://solscan.io/token/${token.contract}`, '_blank')}
+                    >
                       <ExternalLink className="w-3 h-3" />
                     </Button>
                   </div>

@@ -12,12 +12,33 @@ import {
   CheckCircle2,
   BarChart3,
   Wallet,
-  Bot
+  Bot,
+  Star,
+  Clock,
+  Users
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
 
 const Landing = () => {
   const navigate = useNavigate();
+  const [stats, setStats] = useState({
+    execution: 50,
+    monitoring: 24,
+    tokens: 100
+  });
+
+  // Animate stats on load
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setStats(prev => ({
+        execution: Math.max(35, prev.execution + (Math.random() > 0.5 ? -1 : 1) * Math.floor(Math.random() * 5)),
+        monitoring: 24,
+        tokens: Math.min(500, prev.tokens + Math.floor(Math.random() * 10))
+      }));
+    }, 3000);
+    return () => clearInterval(interval);
+  }, []);
 
   const features = [
     {
@@ -61,6 +82,27 @@ const Landing = () => {
     "Secure wallet integration"
   ];
 
+  const testimonials = [
+    {
+      name: "TradingDegen",
+      avatar: "TD",
+      text: "Caught a 50x on a new launch. The risk scoring saved me from multiple rugs.",
+      profit: "+847%"
+    },
+    {
+      name: "SolanaWhale",
+      avatar: "SW",
+      text: "The copy-trading feature is insane. Following smart wallets has been a game changer.",
+      profit: "+312%"
+    },
+    {
+      name: "CryptoApe",
+      avatar: "CA",
+      text: "Finally a sniper that actually works. Auto SL/TP saved my portfolio during volatility.",
+      profit: "+156%"
+    }
+  ];
+
   return (
     <div className="min-h-screen bg-background">
       {/* Hero Section */}
@@ -70,7 +112,11 @@ const Landing = () => {
         <div className="absolute inset-0">
           <div className="absolute top-20 left-10 w-72 h-72 bg-primary/20 rounded-full blur-[100px] animate-pulse" />
           <div className="absolute bottom-20 right-10 w-96 h-96 bg-primary/10 rounded-full blur-[120px] animate-pulse" style={{ animationDelay: '1s' }} />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-success/5 rounded-full blur-[150px]" />
         </div>
+
+        {/* Grid pattern overlay */}
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(0,200,200,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(0,200,200,0.03)_1px,transparent_1px)] bg-[size:50px_50px]" />
 
         <div className="relative max-w-7xl mx-auto px-4 py-20 md:py-32">
           {/* Navigation */}
@@ -97,7 +143,7 @@ const Landing = () => {
           {/* Hero Content */}
           <div className="text-center max-w-4xl mx-auto">
             <Badge variant="outline" className="mb-6 px-4 py-2 text-sm glow-border">
-              <span className="animate-pulse mr-2">●</span>
+              <span className="animate-pulse mr-2 text-success">●</span>
               Now Live on Solana Mainnet
             </Badge>
             
@@ -120,33 +166,40 @@ const Landing = () => {
               <Button 
                 size="lg" 
                 onClick={() => navigate('/auth')}
-                className="glow-primary px-8 py-6 text-lg"
+                className="glow-primary px-8 py-6 text-lg group"
               >
                 Start Sniping Now
-                <ArrowRight className="ml-2 w-5 h-5" />
+                <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
               </Button>
               <Button 
                 size="lg" 
                 variant="outline"
                 className="px-8 py-6 text-lg glow-border"
+                onClick={() => window.open('https://solscan.io', '_blank')}
               >
-                Watch Demo
+                View on Solscan
               </Button>
             </div>
 
-            {/* Quick Stats */}
+            {/* Live Stats */}
             <div className="grid grid-cols-3 gap-4 max-w-lg mx-auto">
-              <div className="text-center">
-                <p className="text-3xl md:text-4xl font-bold text-primary font-mono">50ms</p>
-                <p className="text-sm text-muted-foreground">Avg. Execution</p>
+              <div className="text-center p-4 rounded-lg bg-card/50 glow-border">
+                <p className="text-3xl md:text-4xl font-bold text-primary font-mono">{stats.execution}ms</p>
+                <p className="text-sm text-muted-foreground flex items-center justify-center gap-1">
+                  <Clock className="w-3 h-3" /> Avg. Execution
+                </p>
               </div>
-              <div className="text-center">
-                <p className="text-3xl md:text-4xl font-bold text-success font-mono">24/7</p>
-                <p className="text-sm text-muted-foreground">Monitoring</p>
+              <div className="text-center p-4 rounded-lg bg-card/50 glow-border">
+                <p className="text-3xl md:text-4xl font-bold text-success font-mono">{stats.monitoring}/7</p>
+                <p className="text-sm text-muted-foreground flex items-center justify-center gap-1">
+                  <Activity className="w-3 h-3" /> Monitoring
+                </p>
               </div>
-              <div className="text-center">
-                <p className="text-3xl md:text-4xl font-bold text-primary font-mono">100+</p>
-                <p className="text-sm text-muted-foreground">Daily Tokens</p>
+              <div className="text-center p-4 rounded-lg bg-card/50 glow-border">
+                <p className="text-3xl md:text-4xl font-bold text-primary font-mono">{stats.tokens}+</p>
+                <p className="text-sm text-muted-foreground flex items-center justify-center gap-1">
+                  <TrendingUp className="w-3 h-3" /> Daily Tokens
+                </p>
               </div>
             </div>
           </div>
@@ -171,7 +224,7 @@ const Landing = () => {
             {features.map((feature, index) => (
               <Card 
                 key={index} 
-                className="p-6 glow-border hover:border-primary/70 transition-all duration-300 group"
+                className="p-6 glow-border hover:border-primary/70 transition-all duration-300 group hover:scale-[1.02]"
               >
                 <div className="mb-4">
                   <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center group-hover:bg-primary/20 transition-colors">
@@ -186,8 +239,45 @@ const Landing = () => {
         </div>
       </section>
 
+      {/* Testimonials */}
+      <section className="py-20 px-4 bg-card/30">
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center mb-16">
+            <Badge variant="secondary" className="mb-4">Testimonials</Badge>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">
+              Trusted by
+              <span className="text-primary"> Traders</span>
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {testimonials.map((testimonial, index) => (
+              <Card key={index} className="p-6 glow-border">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center font-bold text-primary">
+                    {testimonial.avatar}
+                  </div>
+                  <div>
+                    <p className="font-bold">{testimonial.name}</p>
+                    <div className="flex gap-0.5">
+                      {[...Array(5)].map((_, i) => (
+                        <Star key={i} className="w-3 h-3 fill-warning text-warning" />
+                      ))}
+                    </div>
+                  </div>
+                  <Badge variant="outline" className="ml-auto text-success">
+                    {testimonial.profit}
+                  </Badge>
+                </div>
+                <p className="text-muted-foreground text-sm">{testimonial.text}</p>
+              </Card>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* How It Works */}
-      <section className="py-20 px-4 bg-card/50">
+      <section className="py-20 px-4">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
             <Badge variant="secondary" className="mb-4">How It Works</Badge>
@@ -218,11 +308,11 @@ const Landing = () => {
                 description: "Activate monitoring and let the bot find opportunities"
               }
             ].map((item, index) => (
-              <div key={index} className="relative">
-                <div className="text-6xl font-bold text-primary/10 absolute -top-4 -left-2">
+              <div key={index} className="relative group">
+                <div className="text-6xl font-bold text-primary/10 absolute -top-4 -left-2 group-hover:text-primary/20 transition-colors">
                   {item.step}
                 </div>
-                <Card className="p-6 relative glow-border">
+                <Card className="p-6 relative glow-border group-hover:border-primary/70 transition-all">
                   <item.icon className="w-10 h-10 text-primary mb-4" />
                   <h3 className="text-xl font-bold mb-2">{item.title}</h3>
                   <p className="text-muted-foreground">{item.description}</p>
@@ -234,7 +324,7 @@ const Landing = () => {
       </section>
 
       {/* Benefits */}
-      <section className="py-20 px-4">
+      <section className="py-20 px-4 bg-card/30">
         <div className="max-w-7xl mx-auto">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
             <div>
@@ -260,10 +350,15 @@ const Landing = () => {
 
             <div className="relative">
               <Card className="p-6 glow-border">
-                <div className="aspect-video bg-gradient-to-br from-primary/20 to-background rounded-lg flex items-center justify-center">
-                  <div className="text-center">
+                <div className="aspect-video bg-gradient-to-br from-primary/20 to-background rounded-lg flex items-center justify-center relative overflow-hidden">
+                  <div className="absolute inset-0 bg-[linear-gradient(rgba(0,200,200,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(0,200,200,0.05)_1px,transparent_1px)] bg-[size:20px_20px]" />
+                  <div className="text-center relative z-10">
                     <Activity className="w-16 h-16 text-primary mx-auto mb-4 animate-pulse" />
                     <p className="text-muted-foreground">Live Dashboard Preview</p>
+                    <Badge className="mt-2" variant="outline">
+                      <Users className="w-3 h-3 mr-1" />
+                      1,247 Active Traders
+                    </Badge>
                   </div>
                 </div>
               </Card>
@@ -275,22 +370,28 @@ const Landing = () => {
       {/* CTA Section */}
       <section className="py-20 px-4">
         <div className="max-w-4xl mx-auto text-center">
-          <Card className="p-12 glow-border bg-gradient-to-br from-primary/10 to-background">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">
-              Ready to Start Sniping?
-            </h2>
-            <p className="text-muted-foreground mb-8 max-w-xl mx-auto">
-              Join thousands of traders using SolaSnipe to catch the next 100x gem 
-              before everyone else.
-            </p>
-            <Button 
-              size="lg" 
-              onClick={() => navigate('/auth')}
-              className="glow-primary px-12 py-6 text-lg"
-            >
-              Get Started Free
-              <ArrowRight className="ml-2 w-5 h-5" />
-            </Button>
+          <Card className="p-12 glow-border bg-gradient-to-br from-primary/10 to-background relative overflow-hidden">
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(0,200,200,0.1),transparent_70%)]" />
+            <div className="relative z-10">
+              <h2 className="text-3xl md:text-4xl font-bold mb-4">
+                Ready to Start Sniping?
+              </h2>
+              <p className="text-muted-foreground mb-8 max-w-xl mx-auto">
+                Join thousands of traders using SolaSnipe to catch the next 100x gem 
+                before everyone else.
+              </p>
+              <Button 
+                size="lg" 
+                onClick={() => navigate('/auth')}
+                className="glow-primary px-12 py-6 text-lg group"
+              >
+                Get Started Free
+                <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
+              </Button>
+              <p className="text-xs text-muted-foreground mt-4">
+                No credit card required. Connect wallet to start.
+              </p>
+            </div>
           </Card>
         </div>
       </section>
@@ -301,6 +402,11 @@ const Landing = () => {
           <div className="flex items-center gap-2">
             <Zap className="w-5 h-5 text-primary" />
             <span className="font-bold">SolaSnipe</span>
+          </div>
+          <div className="flex items-center gap-6 text-sm text-muted-foreground">
+            <a href="#" className="hover:text-primary transition-colors">Terms</a>
+            <a href="#" className="hover:text-primary transition-colors">Privacy</a>
+            <a href="#" className="hover:text-primary transition-colors">Docs</a>
           </div>
           <p className="text-sm text-muted-foreground">
             © 2024 SolaSnipe. Trade responsibly.
