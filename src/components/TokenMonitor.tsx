@@ -60,7 +60,7 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
   );
 
   // Real-time monitor with auto-snipe callback
-  const { tokens: realtimeTokens, connected: wsConnected } = useRealtimeMonitor(
+  const { tokens: realtimeTokens, connected: wsConnected, stats } = useRealtimeMonitor(
     isActive,
     (token) => {
       if (config?.auto_execute) {
@@ -222,6 +222,11 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
         <div className="flex items-center gap-2">
           <Activity className="w-5 h-5 text-primary animate-pulse" />
           <h3 className="text-lg font-bold">Token Monitor</h3>
+          {wsConnected && stats.seenTokens > 0 && (
+            <span className="text-xs text-muted-foreground font-mono">
+              ({stats.seenTokens} tracked)
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Button 
@@ -233,8 +238,11 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </Button>
-          <Badge variant="outline" className="font-mono text-xs animate-pulse">
-            {wsConnected ? 'LIVE' : isActive ? 'CONNECTING' : 'PAUSED'}
+          <Badge 
+            variant={wsConnected ? "default" : "outline"} 
+            className={`font-mono text-xs ${wsConnected ? 'bg-success text-success-foreground' : ''}`}
+          >
+            {wsConnected ? '● LIVE' : isActive ? 'CONNECTING...' : 'PAUSED'}
           </Badge>
           {activePositionsCount > 0 && (
             <Badge variant="secondary" className="font-mono text-xs">
