@@ -59,6 +59,8 @@ export const ActivityLog = ({ isActive, userId }: ActivityLogProps) => {
   }, [isActive, userId]);
 
   const loadActivities = async () => {
+    if (!userId) return;
+    
     const { data, error } = await supabase
       .from('trade_history')
       .select('*')

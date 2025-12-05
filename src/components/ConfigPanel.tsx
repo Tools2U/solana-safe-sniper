@@ -35,6 +35,7 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!userId) return;
     loadConfig();
   }, [userId]);
 
