@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { Buffer } from 'buffer';
+import { useRef } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { Connection, VersionedTransaction } from '@solana/web3.js';
 import { supabase } from '@/integrations/supabase/client';

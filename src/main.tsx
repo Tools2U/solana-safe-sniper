@@ -1,3 +1,8 @@
+import { Buffer } from 'buffer';
+
+// Polyfill Buffer for browser compatibility with @solana/web3.js
+window.Buffer = window.Buffer || Buffer;
+
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
