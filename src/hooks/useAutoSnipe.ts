@@ -38,6 +38,11 @@ export const useAutoSnipe = (
   const processedTokens = useRef<Set<string>>(new Set());
 
   const analyzeAndExecute = async (token: Token) => {
+    // Skip if not active or no config
+    if (!isActive || !config || !userId) {
+      return;
+    }
+    
     // Skip if already processed
     if (processedTokens.current.has(token.contract)) {
       return;
