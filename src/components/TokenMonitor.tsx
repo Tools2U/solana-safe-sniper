@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { TradeConfirmDialog } from "@/components/TradeConfirmDialog";
 import { edgeFunctionLimiter } from "@/utils/rateLimit";
+import { tradeGuard } from "@/utils/tradeGuard";
 import { useRealtimeMonitor } from "@/hooks/useRealtimeMonitor";
 import { useAutoSnipe } from "@/hooks/useAutoSnipe";
 import { usePositionMonitor } from "@/hooks/usePositionMonitor";
@@ -26,6 +27,7 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
   const [loading, setLoading] = useState(false);
   const [selectedToken, setSelectedToken] = useState<any>(null);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [executing, setExecuting] = useState(false);
   const [config, setConfig] = useState<any>(null);
 
   // Load config
@@ -105,15 +107,30 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
       toast.error('Please connect your wallet first');
       return;
     }
+
+    // Check if trade is already pending
+    if (tradeGuard.hasPendingTrade(token.contract)) {
+      toast.warning('A trade is already in progress for this token');
+      return;
+    }
     
     setSelectedToken(token);
     setShowConfirm(true);
   };
 
   const handleConfirmTrade = async () => {
-    if (!selectedToken || !connected || !publicKey || !signTransaction) return;
+    if (!selectedToken || !connected || !publicKey || !signTransaction || executing) return;
 
+    // Double-check trade guard
+    if (!tradeGuard.canExecute(selectedToken.contract, 'buy')) {
+      toast.warning('Trade already in progress');
+      setShowConfirm(false);
+      return;
+    }
+
+    tradeGuard.startTrade(selectedToken.contract, 'buy');
     setShowConfirm(false);
+    setExecuting(true);
     toast.loading('Preparing transaction...', { id: 'trade' });
 
     try {
@@ -180,12 +197,20 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
         description: `TX: ${signature.slice(0, 8)}...`
       });
 
+      tradeGuard.completeTrade(selectedToken.contract, 'buy');
+      setExecuting(false);
+
     } catch (error) {
       console.error('Trade error:', error);
       toast.error('Trade failed', { 
         id: 'trade',
         description: error instanceof Error ? error.message : 'Unknown error'
       });
+      
+      if (selectedToken) {
+        tradeGuard.completeTrade(selectedToken.contract, 'buy');
+      }
+      setExecuting(false);
     }
   };
 
@@ -320,10 +345,10 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
                     <Button 
                       size="sm" 
                       className="glow-primary flex-1" 
-                      disabled={!isActive || !connected}
+                      disabled={!isActive || !connected || executing || tradeGuard.hasPendingTrade(token.contract)}
                       onClick={() => handleAnalyze(token)}
                     >
-                      {connected ? 'Execute Trade' : 'Connect Wallet'}
+                      {!connected ? 'Connect Wallet' : executing ? 'Executing...' : 'Execute Trade'}
                     </Button>
                     <Button 
                       size="sm" 

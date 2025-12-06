@@ -5,6 +5,30 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// Rate limiter per IP
+const rateLimits = new Map<string, { count: number; resetTime: number }>();
+
+function checkRateLimit(ip: string): { allowed: boolean; retryAfter?: number } {
+  const now = Date.now();
+  const limit = rateLimits.get(ip);
+  
+  // 10 requests per minute per IP
+  const maxRequests = 10;
+  const windowMs = 60000;
+  
+  if (!limit || now > limit.resetTime) {
+    rateLimits.set(ip, { count: 1, resetTime: now + windowMs });
+    return { allowed: true };
+  }
+  
+  if (limit.count >= maxRequests) {
+    return { allowed: false, retryAfter: Math.ceil((limit.resetTime - now) / 1000) };
+  }
+  
+  limit.count++;
+  return { allowed: true };
+}
+
 serve(async (req) => {
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
@@ -19,6 +43,20 @@ serve(async (req) => {
       status: 400,
       headers: corsHeaders
     });
+  }
+
+  // Get client IP for rate limiting
+  const clientIP = headers.get("x-forwarded-for") || headers.get("cf-connecting-ip") || "unknown";
+  const rateCheck = checkRateLimit(clientIP);
+  
+  if (!rateCheck.allowed) {
+    return new Response(
+      JSON.stringify({ error: "Rate limit exceeded", retryAfter: rateCheck.retryAfter }),
+      { 
+        status: 429, 
+        headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Retry-After': String(rateCheck.retryAfter) }
+      }
+    );
   }
 
   const { socket, response } = Deno.upgradeWebSocket(req);
@@ -36,6 +74,19 @@ serve(async (req) => {
     'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', // BONK
     'mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So',  // mSOL
   ]);
+
+  // Timeout for RPC calls
+  const fetchWithTimeout = async (url: string, options: RequestInit, timeoutMs = 10000) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      return response;
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
 
   socket.onopen = () => {
     console.log('[realtime-monitor] WebSocket connection established');
@@ -78,7 +129,7 @@ serve(async (req) => {
   const getTokenMetadata = async (mint: string) => {
     try {
       const [supplyRes, holdersRes] = await Promise.all([
-        fetch(solanaRpcUrl, {
+        fetchWithTimeout(solanaRpcUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -88,7 +139,7 @@ serve(async (req) => {
             params: [mint]
           })
         }),
-        fetch(solanaRpcUrl, {
+        fetchWithTimeout(solanaRpcUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -152,7 +203,7 @@ serve(async (req) => {
       // Monitor Raydium AMM program for new pools
       const raydiumProgram = '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8';
       
-      const sigResponse = await fetch(solanaRpcUrl, {
+      const sigResponse = await fetchWithTimeout(solanaRpcUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -183,7 +234,7 @@ serve(async (req) => {
         }
         
         try {
-          const txResponse = await fetch(solanaRpcUrl, {
+          const txResponse = await fetchWithTimeout(solanaRpcUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
