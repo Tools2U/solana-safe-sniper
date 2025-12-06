@@ -26,6 +26,26 @@ serve(async (req) => {
       throw new Error('Missing required parameters');
     }
 
+    // Validate inputs
+    const amountSolNum = parseFloat(amountSol);
+    if (isNaN(amountSolNum) || amountSolNum <= 0 || amountSolNum > 100) {
+      throw new Error('Invalid trade amount (must be 0.001 - 100 SOL)');
+    }
+
+    const slippageNum = slippageBps || 500;
+    if (slippageNum < 10 || slippageNum > 5000) {
+      throw new Error('Invalid slippage (must be 0.1% - 50%)');
+    }
+
+    // Validate Solana address format
+    const addressRegex = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+    if (!addressRegex.test(tokenMint)) {
+      throw new Error('Invalid token mint address');
+    }
+    if (!addressRegex.test(userPublicKey)) {
+      throw new Error('Invalid user public key');
+    }
+
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseKey);
