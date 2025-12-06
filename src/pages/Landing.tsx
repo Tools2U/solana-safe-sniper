@@ -15,7 +15,7 @@ import {
   Bot,
   Star,
   Clock,
-  Users
+  AlertTriangle
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
@@ -82,24 +82,19 @@ const Landing = () => {
     "Secure wallet integration"
   ];
 
-  const testimonials = [
+  // Remove fake testimonials - show feature highlights instead
+  const highlights = [
     {
-      name: "TradingDegen",
-      avatar: "TD",
-      text: "Caught a 50x on a new launch. The risk scoring saved me from multiple rugs.",
-      profit: "+847%"
+      title: "Real-Time Detection",
+      description: "Monitor new tokens as they launch on Raydium with sub-second detection"
     },
     {
-      name: "SolanaWhale",
-      avatar: "SW",
-      text: "The copy-trading feature is insane. Following smart wallets has been a game changer.",
-      profit: "+312%"
+      title: "Risk Analysis",
+      description: "Automatic holder concentration and liquidity analysis before every trade"
     },
     {
-      name: "CryptoApe",
-      avatar: "CA",
-      text: "Finally a sniper that actually works. Auto SL/TP saved my portfolio during volatility.",
-      profit: "+156%"
+      title: "Automated Exits",
+      description: "Set stop-loss and take-profit targets that execute automatically"
     }
   ];
 
@@ -239,39 +234,30 @@ const Landing = () => {
         </div>
       </section>
 
-      {/* Testimonials */}
+      {/* Feature Highlights (replacing fake testimonials) */}
       <section className="py-20 px-4 bg-card/30">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
-            <Badge variant="secondary" className="mb-4">Testimonials</Badge>
+            <Badge variant="secondary" className="mb-4">Why Choose Us</Badge>
             <h2 className="text-3xl md:text-4xl font-bold mb-4">
-              Trusted by
-              <span className="text-primary"> Traders</span>
+              Built for
+              <span className="text-primary"> Serious Traders</span>
             </h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {testimonials.map((testimonial, index) => (
+            {highlights.map((highlight, index) => (
               <Card key={index} className="p-6 glow-border">
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center font-bold text-primary">
-                    {testimonial.avatar}
-                  </div>
-                  <div>
-                    <p className="font-bold">{testimonial.name}</p>
-                    <div className="flex gap-0.5">
-                      {[...Array(5)].map((_, i) => (
-                        <Star key={i} className="w-3 h-3 fill-warning text-warning" />
-                      ))}
-                    </div>
-                  </div>
-                  <Badge variant="outline" className="ml-auto text-success">
-                    {testimonial.profit}
-                  </Badge>
-                </div>
-                <p className="text-muted-foreground text-sm">{testimonial.text}</p>
+                <h3 className="text-lg font-bold mb-2">{highlight.title}</h3>
+                <p className="text-muted-foreground text-sm">{highlight.description}</p>
               </Card>
             ))}
+          </div>
+
+          <div className="mt-8 p-4 rounded-lg bg-warning/10 border border-warning/30 text-center">
+            <p className="text-sm text-warning">
+              ⚠️ Trading involves significant risk. Only trade with funds you can afford to lose.
+            </p>
           </div>
         </div>
       </section>
@@ -356,8 +342,8 @@ const Landing = () => {
                     <Activity className="w-16 h-16 text-primary mx-auto mb-4 animate-pulse" />
                     <p className="text-muted-foreground">Live Dashboard Preview</p>
                     <Badge className="mt-2" variant="outline">
-                      <Users className="w-3 h-3 mr-1" />
-                      1,247 Active Traders
+                      <Activity className="w-3 h-3 mr-1" />
+                      Real-time Monitoring
                     </Badge>
                   </div>
                 </div>
@@ -404,9 +390,9 @@ const Landing = () => {
             <span className="font-bold">SolaSnipe</span>
           </div>
           <div className="flex items-center gap-6 text-sm text-muted-foreground">
-            <a href="#" className="hover:text-primary transition-colors">Terms</a>
-            <a href="#" className="hover:text-primary transition-colors">Privacy</a>
-            <a href="#" className="hover:text-primary transition-colors">Docs</a>
+            <a href="/terms" className="hover:text-primary transition-colors">Terms</a>
+            <a href="/privacy" className="hover:text-primary transition-colors">Privacy</a>
+            <a href="https://docs.lovable.dev" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors">Docs</a>
           </div>
           <p className="text-sm text-muted-foreground">
             © 2025 SolaSnipe. Trade responsibly.

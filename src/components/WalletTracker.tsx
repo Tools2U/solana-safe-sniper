@@ -130,8 +130,15 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
   };
 
   const handleAddWallet = async () => {
-    if (!newAddress || newAddress.length < 10) {
-      toast.error("Please enter a valid wallet address");
+    // Validate Solana address format
+    const addressRegex = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+    if (!newAddress || !addressRegex.test(newAddress)) {
+      toast.error("Please enter a valid Solana wallet address");
+      return;
+    }
+
+    if (!userId) {
+      toast.error("Please sign in first");
       return;
     }
 
@@ -140,8 +147,8 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
         .from('tracked_wallets')
         .insert({
           user_id: userId,
-          wallet_address: newAddress,
-          label: newLabel || "New Wallet",
+          wallet_address: newAddress.trim(),
+          label: newLabel.trim() || "New Wallet",
           is_active: true
         })
         .select()
