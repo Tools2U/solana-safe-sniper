@@ -252,7 +252,7 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
         </div>
       </div>
 
-      <ScrollArea className="h-[500px]">
+      <ScrollArea className="h-[400px] md:h-[500px]">
         <div className="space-y-3">
           {loading && tokens.length === 0 ? (
             <div className="text-center py-8">

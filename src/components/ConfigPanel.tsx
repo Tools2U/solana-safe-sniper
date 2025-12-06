@@ -7,9 +7,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { X, Rocket, Save } from "lucide-react";
+import { X, Rocket, Save, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { parseNumericInput } from "@/utils/validation";
 
 interface ConfigPanelProps {
   userId: string;
@@ -31,8 +32,9 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
   const [takeProfit, setTakeProfit] = useState("50");
   const [skipSuspicious, setSkipSuspicious] = useState(true);
   const [autoMode, setAutoMode] = useState(false);
-  const [walletAddress, setWalletAddress] = useState("");
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!userId) return;
@@ -66,16 +68,6 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
         setAutoMode(data.auto_execute);
       }
 
-      // Load wallet address from profile
-      const { data: profileData } = await supabase
-        .from('profiles')
-        .select('wallet_address')
-        .eq('id', userId)
-        .single();
-
-      if (profileData?.wallet_address) {
-        setWalletAddress(profileData.wallet_address);
-      }
     } catch (error) {
       console.error('Error loading config:', error);
     } finally {
@@ -83,7 +75,45 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
     }
   };
 
+  const validateConfig = (): boolean => {
+    const newErrors: Record<string, string> = {};
+    
+    const tradeSizeNum = parseNumericInput(maxTradeSize);
+    const minLiqNum = parseNumericInput(minLiquidity);
+    const maxLiqNum = parseNumericInput(maxLiquidity);
+    const stopLossNum = parseNumericInput(stopLoss);
+    const takeProfitNum = parseNumericInput(takeProfit);
+    
+    if (tradeSizeNum <= 0 || tradeSizeNum > 100) {
+      newErrors.maxTradeSize = 'Trade size must be 0.001 - 100 SOL';
+    }
+    if (minLiqNum < 0) {
+      newErrors.minLiquidity = 'Cannot be negative';
+    }
+    if (maxLiqNum <= minLiqNum) {
+      newErrors.maxLiquidity = 'Must be greater than min liquidity';
+    }
+    if (maxSlippage[0] > 50) {
+      newErrors.maxSlippage = 'Max slippage is 50%';
+    }
+    if (stopLossNum > 0) {
+      newErrors.stopLoss = 'Stop loss must be negative';
+    }
+    if (takeProfitNum <= 0) {
+      newErrors.takeProfit = 'Take profit must be positive';
+    }
+    
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
   const handleSaveConfig = async () => {
+    if (!validateConfig()) {
+      toast.error('Please fix validation errors');
+      return;
+    }
+    
+    setSaving(true);
     try {
       const configData = {
         user_id: userId,
@@ -120,20 +150,12 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
         if (data) setConfigId(data.id);
       }
 
-      // Save wallet address to profile
-      if (walletAddress) {
-        const { error: profileError } = await supabase
-          .from('profiles')
-          .update({ wallet_address: walletAddress })
-          .eq('id', userId);
-
-        if (profileError) throw profileError;
-      }
-
       toast.success("Configuration saved successfully");
     } catch (error) {
       console.error('Error saving config:', error);
       toast.error("Failed to save configuration");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -201,10 +223,15 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
               <Input
                 type="number"
                 step="0.1"
+                min="0.001"
+                max="100"
                 value={maxTradeSize}
                 onChange={(e) => setMaxTradeSize(e.target.value)}
-                className="glow-border font-mono"
+                className={`glow-border font-mono ${errors.maxTradeSize ? 'border-destructive' : ''}`}
               />
+              {errors.maxTradeSize && (
+                <p className="text-xs text-destructive">{errors.maxTradeSize}</p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -212,10 +239,14 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
               <Input
                 type="number"
                 step="0.1"
+                min="0"
                 value={minLiquidity}
                 onChange={(e) => setMinLiquidity(e.target.value)}
-                className="glow-border font-mono"
+                className={`glow-border font-mono ${errors.minLiquidity ? 'border-destructive' : ''}`}
               />
+              {errors.minLiquidity && (
+                <p className="text-xs text-destructive">{errors.minLiquidity}</p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -223,10 +254,14 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
               <Input
                 type="number"
                 step="0.1"
+                min="0.1"
                 value={maxLiquidity}
                 onChange={(e) => setMaxLiquidity(e.target.value)}
-                className="glow-border font-mono"
+                className={`glow-border font-mono ${errors.maxLiquidity ? 'border-destructive' : ''}`}
               />
+              {errors.maxLiquidity && (
+                <p className="text-xs text-destructive">{errors.maxLiquidity}</p>
+              )}
             </div>
           </div>
 
@@ -270,20 +305,28 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
               <Label>Stop Loss (%)</Label>
               <Input
                 type="number"
+                max="0"
                 value={stopLoss}
                 onChange={(e) => setStopLoss(e.target.value)}
-                className="glow-border font-mono"
+                className={`glow-border font-mono ${errors.stopLoss ? 'border-destructive' : ''}`}
               />
+              {errors.stopLoss && (
+                <p className="text-xs text-destructive">{errors.stopLoss}</p>
+              )}
             </div>
 
             <div className="space-y-2">
               <Label>Take Profit (%)</Label>
               <Input
                 type="number"
+                min="1"
                 value={takeProfit}
                 onChange={(e) => setTakeProfit(e.target.value)}
-                className="glow-border font-mono"
+                className={`glow-border font-mono ${errors.takeProfit ? 'border-destructive' : ''}`}
               />
+              {errors.takeProfit && (
+                <p className="text-xs text-destructive">{errors.takeProfit}</p>
+              )}
             </div>
           </div>
 
@@ -311,16 +354,6 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
             </Select>
           </div>
 
-          <div className="space-y-2">
-            <Label>Wallet Address</Label>
-            <Input
-              placeholder="Enter your Solana wallet address"
-              value={walletAddress}
-              onChange={(e) => setWalletAddress(e.target.value)}
-              className="glow-border font-mono text-xs"
-            />
-          </div>
-
           <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/50 glow-border">
             <div>
               <Label>Auto-Execute Approved Tokens</Label>
@@ -332,11 +365,11 @@ export const ConfigPanel = ({ userId, onClose, onStart }: ConfigPanelProps) => {
       </Tabs>
 
       <div className="mt-6 flex gap-3">
-        <Button variant="outline" onClick={handleSaveConfig} className="flex-1">
-          <Save className="w-4 h-4 mr-2" />
-          Save Config
+        <Button variant="outline" onClick={handleSaveConfig} className="flex-1" disabled={saving}>
+          {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+          {saving ? 'Saving...' : 'Save Config'}
         </Button>
-        <Button onClick={handleStart} className="flex-1 glow-primary">
+        <Button onClick={handleStart} className="flex-1 glow-primary" disabled={saving}>
           <Rocket className="w-4 h-4 mr-2" />
           Start SolaSnipe
         </Button>

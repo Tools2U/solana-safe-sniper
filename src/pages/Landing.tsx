@@ -409,7 +409,7 @@ const Landing = () => {
             <a href="#" className="hover:text-primary transition-colors">Docs</a>
           </div>
           <p className="text-sm text-muted-foreground">
-            © 2024 SolaSnipe. Trade responsibly.
+            © 2025 SolaSnipe. Trade responsibly.
           </p>
         </div>
       </footer>
