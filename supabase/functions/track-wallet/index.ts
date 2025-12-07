@@ -17,6 +17,12 @@ serve(async (req) => {
       throw new Error('Wallet address is required');
     }
 
+    // Validate Solana address format
+    const addressRegex = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+    if (!addressRegex.test(walletAddress)) {
+      throw new Error('Invalid wallet address format');
+    }
+
     console.log('[track-wallet] Tracking wallet:', walletAddress);
 
     const solanaRpcUrl = 'https://api.mainnet-beta.solana.com';
