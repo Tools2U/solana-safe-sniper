@@ -64,14 +64,20 @@ export const useAutoSnipe = (
 
       console.log('[useAutoSnipe] Analysis result:', analysisData);
 
-      const analysis = analysisData.analysis;
+      const analysis = analysisData?.analysis;
+      
+      if (!analysis) {
+        console.log('[useAutoSnipe] No analysis data returned');
+        processedTokens.current.add(token.contract);
+        return;
+      }
       
       // Check if token passes filters
       const passesLiquidityFilter = 
-        token.liquidity_sol >= config!.min_liquidity_sol && 
-        token.liquidity_sol <= config!.max_liquidity_sol;
+        token.liquidity_sol >= config.min_liquidity_sol && 
+        token.liquidity_sol <= config.max_liquidity_sol;
 
-      const passesRiskFilter = config!.skip_suspicious_tokens 
+      const passesRiskFilter = config.skip_suspicious_tokens 
         ? token.risk_score < 70 
         : true;
 
@@ -89,7 +95,7 @@ export const useAutoSnipe = (
         return;
       }
 
-      if (hasWarnings && config!.skip_suspicious_tokens) {
+      if (hasWarnings && config.skip_suspicious_tokens) {
         console.log('[useAutoSnipe] Token has warnings, skipping');
         toast.warning(`${token.symbol} - Suspicious activity detected`, {
           description: analysis.warnings?.[0] || 'Risk warning'
@@ -99,7 +105,7 @@ export const useAutoSnipe = (
       }
 
       // Token passed all filters - execute if auto mode enabled
-      if (config!.auto_execute && publicKey && signTransaction) {
+      if (config.auto_execute && publicKey && signTransaction) {
         console.log('[useAutoSnipe] Executing auto-snipe for:', token.symbol);
         await executeSnipe(token);
       } else {
@@ -117,7 +123,7 @@ export const useAutoSnipe = (
   };
 
   const executeSnipe = async (token: Token) => {
-    if (!publicKey || !signTransaction) {
+    if (!publicKey || !signTransaction || !config) {
       toast.error('Wallet not connected');
       return;
     }
@@ -131,8 +137,8 @@ export const useAutoSnipe = (
         {
           body: {
             tokenMint: token.contract,
-            amountSol: config!.max_trade_size_sol.toString(),
-            slippageBps: Math.floor(config!.max_slippage_percent * 100),
+            amountSol: config.max_trade_size_sol.toString(),
+            slippageBps: Math.floor(config.max_slippage_percent * 100),
             userPublicKey: publicKey.toString(),
             action: 'buy'
           }
@@ -165,36 +171,43 @@ export const useAutoSnipe = (
         throw new Error('Transaction failed');
       }
 
-      // Update trade history
+      // Insert successful buy trade record
       await supabase
         .from('trade_history')
-        .update({
+        .insert({
+          user_id: userId,
+          token_contract: token.contract,
+          token_symbol: token.symbol,
+          action: 'buy',
+          amount_sol: config.max_trade_size_sol,
           status: 'success',
           details: JSON.stringify({
-            ...JSON.parse(swapData.quote),
+            ...swapData.quote,
             signature
           })
-        })
-        .eq('user_id', userId)
-        .eq('token_contract', token.contract)
-        .eq('status', 'pending');
+        });
 
       toast.success(`Sniped ${token.symbol}!`, {
         id: `snipe-${token.contract}`,
-        description: `Bought for ${config!.max_trade_size_sol} SOL`,
+        description: `Bought for ${config.max_trade_size_sol} SOL`,
         duration: 5000
       });
 
     } catch (error) {
       console.error('[useAutoSnipe] Snipe error:', error);
       
-      // Update trade history as failed
+      // Log failed trade
       await supabase
         .from('trade_history')
-        .update({ status: 'failed' })
-        .eq('user_id', userId)
-        .eq('token_contract', token.contract)
-        .eq('status', 'pending');
+        .insert({
+          user_id: userId,
+          token_contract: token.contract,
+          token_symbol: token.symbol,
+          action: 'buy',
+          amount_sol: config.max_trade_size_sol,
+          status: 'failed',
+          details: JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' })
+        });
 
       toast.error(`Failed to snipe ${token.symbol}`, {
         id: `snipe-${token.contract}`,

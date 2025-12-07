@@ -235,21 +235,23 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
         throw new Error('Transaction failed');
       }
 
-      // Update trade history
+      // Insert sell trade record
       await supabase
         .from('trade_history')
-        .update({
+        .insert({
+          user_id: userId,
+          token_contract: position.token_contract,
+          token_symbol: position.token_symbol,
+          action: 'sell',
+          amount_sol: position.currentValueSol || position.amount_sol,
           status: 'success',
           details: JSON.stringify({
-            ...JSON.parse(swapData.quote),
             signature,
             exit_reason: 'Manual Close',
-            percent_change: position.percentChange?.toFixed(2) || '0'
+            percent_change: position.percentChange?.toFixed(2) || '0',
+            outputAmount: swapData.quote?.outputAmount
           })
-        })
-        .eq('user_id', userId)
-        .eq('token_contract', position.token_contract)
-        .eq('status', 'pending');
+        });
 
       toast.success(`Closed ${position.token_symbol}`, {
         id: `close-${position.token_contract}`,
@@ -303,20 +305,22 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
       )
       .subscribe();
 
-    // Refresh prices every 30 seconds
-    const interval = setInterval(() => {
-      positions.forEach(position => {
-        if (!position.loading) {
-          fetchCurrentPrice(position);
-        }
-      });
-    }, 30000);
-
     return () => {
       supabase.removeChannel(channel);
-      clearInterval(interval);
     };
   }, [userId]);
+
+  // Separate effect for price refresh with proper dependencies
+  useEffect(() => {
+    if (!userId || positions.length === 0) return;
+    
+    const interval = setInterval(() => {
+      // Re-fetch positions which will trigger price updates
+      fetchOpenPositions();
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [userId, positions.length]);
 
   const totalPnL = positions.reduce((sum, pos) => {
     if (pos.currentValueSol === null) return sum;

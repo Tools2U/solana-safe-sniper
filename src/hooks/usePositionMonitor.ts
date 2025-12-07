@@ -1,5 +1,5 @@
 import { Buffer } from 'buffer';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { Connection, VersionedTransaction } from '@solana/web3.js';
 import { supabase } from '@/integrations/supabase/client';
@@ -13,6 +13,7 @@ interface Position {
   entry_price_sol: number;
   amount_sol: number;
   created_at: string;
+  output_amount?: string;
 }
 
 interface MonitorConfig {
@@ -27,75 +28,113 @@ export const usePositionMonitor = (
 ) => {
   const { publicKey, signTransaction } = useWallet();
   const monitorInterval = useRef<NodeJS.Timeout | null>(null);
-  const activePositions = useRef<Map<string, Position>>(new Map());
+  const [activePositionsCount, setActivePositionsCount] = useState(0);
+  const processingPositions = useRef<Set<string>>(new Set());
 
-  const fetchOpenPositions = async () => {
-    const { data: buyTrades, error } = await supabase
-      .from('trade_history')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('action', 'buy')
-      .eq('status', 'success')
-      .order('created_at', { ascending: false });
+  const fetchOpenPositions = useCallback(async (): Promise<Position[]> => {
+    if (!userId) return [];
+    
+    try {
+      const { data: buyTrades, error } = await supabase
+        .from('trade_history')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('action', 'buy')
+        .eq('status', 'success')
+        .order('created_at', { ascending: false });
 
-    if (error) {
-      console.error('[usePositionMonitor] Error fetching trades:', error);
+      if (error) {
+        console.error('[usePositionMonitor] Error fetching trades:', error);
+        return [];
+      }
+
+      // Filter out positions that have been sold
+      const { data: sellTrades } = await supabase
+        .from('trade_history')
+        .select('token_contract')
+        .eq('user_id', userId)
+        .eq('action', 'sell')
+        .eq('status', 'success');
+
+      const soldTokens = new Set(sellTrades?.map(t => t.token_contract) || []);
+      
+      const openPositions = buyTrades?.filter(
+        trade => !soldTokens.has(trade.token_contract)
+      ) || [];
+
+      // Parse details to get output amount for accurate sell quotes
+      return openPositions.map(trade => {
+        let outputAmount: string | undefined;
+        try {
+          const details = trade.details ? JSON.parse(trade.details) : null;
+          outputAmount = details?.outputAmount;
+        } catch (e) {
+          // Ignore parsing errors
+        }
+        
+        return {
+          id: trade.id,
+          token_contract: trade.token_contract,
+          token_symbol: trade.token_symbol,
+          entry_price_sol: trade.amount_sol || 0,
+          amount_sol: trade.amount_sol || 0,
+          created_at: trade.created_at,
+          output_amount: outputAmount
+        };
+      });
+    } catch (error) {
+      console.error('[usePositionMonitor] Error:', error);
       return [];
     }
+  }, [userId]);
 
-    // Filter out positions that have been sold
-    const { data: sellTrades } = await supabase
-      .from('trade_history')
-      .select('token_contract')
-      .eq('user_id', userId)
-      .eq('action', 'sell')
-      .eq('status', 'success');
-
-    const soldTokens = new Set(sellTrades?.map(t => t.token_contract) || []);
-    
-    const openPositions = buyTrades?.filter(
-      trade => !soldTokens.has(trade.token_contract)
-    ) || [];
-
-    return openPositions.map(trade => ({
-      id: trade.id,
-      token_contract: trade.token_contract,
-      token_symbol: trade.token_symbol,
-      entry_price_sol: trade.amount_sol || 0,
-      amount_sol: trade.amount_sol || 0,
-      created_at: trade.created_at
-    }));
-  };
-
-  const getCurrentPrice = async (tokenMint: string, amountSol: number) => {
+  // Get current sell value: how much SOL we'd get if we sold the tokens now
+  const getCurrentSellValue = useCallback(async (position: Position): Promise<number | null> => {
     try {
       await edgeFunctionLimiter.acquire();
       
       const SOL_MINT = 'So11111111111111111111111111111111111111112';
-      const amountInLamports = Math.floor(amountSol * 1_000_000_000);
-
-      const quoteUrl = `https://quote-api.jup.ag/v6/quote?inputMint=${SOL_MINT}&outputMint=${tokenMint}&amount=${amountInLamports}&slippageBps=500`;
       
-      const response = await fetch(quoteUrl);
+      // If we have the output amount from the buy, use it directly
+      let tokenAmount = position.output_amount ? parseInt(position.output_amount) : 0;
+      
+      if (!tokenAmount) {
+        // Fallback: estimate tokens by getting a buy quote
+        const buyQuoteUrl = `https://quote-api.jup.ag/v6/quote?inputMint=${SOL_MINT}&outputMint=${position.token_contract}&amount=${Math.floor(position.entry_price_sol * 1_000_000_000)}&slippageBps=500`;
+        const buyResponse = await fetch(buyQuoteUrl);
+        const buyData = await buyResponse.json();
+        
+        if (buyData.error || !buyData.outAmount) {
+          console.error('[usePositionMonitor] Buy quote error:', buyData.error);
+          return null;
+        }
+        
+        tokenAmount = parseInt(buyData.outAmount);
+      }
+      
+      if (!tokenAmount) return null;
+
+      // Now get the SELL quote: Token -> SOL (this is the current value)
+      const sellQuoteUrl = `https://quote-api.jup.ag/v6/quote?inputMint=${position.token_contract}&outputMint=${SOL_MINT}&amount=${tokenAmount}&slippageBps=500`;
+      
+      const response = await fetch(sellQuoteUrl);
       const data = await response.json();
 
       if (data.error) {
-        console.error('[usePositionMonitor] Quote error:', data.error);
+        console.error('[usePositionMonitor] Sell quote error:', data.error);
         return null;
       }
 
-      // Calculate current value in SOL
-      const outputAmount = parseFloat(data.outAmount);
-      const currentValueSol = outputAmount / 1_000_000_000;
-
+      // Current value in SOL is what we'd get if we sold now
+      const currentValueSol = parseFloat(data.outAmount) / 1_000_000_000;
       return currentValueSol;
     } catch (error) {
       console.error('[usePositionMonitor] Error getting price:', error);
       return null;
     }
-  };
+  }, []);
 
-  const executeSell = async (position: Position, reason: string, percentChange: number) => {
+  const executeSell = useCallback(async (position: Position, reason: string, percentChange: number) => {
     if (!publicKey || !signTransaction) {
       console.error('[usePositionMonitor] Wallet not connected');
       return;
@@ -145,21 +184,23 @@ export const usePositionMonitor = (
         throw new Error('Transaction failed');
       }
 
-      // Update trade history
+      // Insert sell trade record instead of updating pending
       await supabase
         .from('trade_history')
-        .update({
+        .insert({
+          user_id: userId,
+          token_contract: position.token_contract,
+          token_symbol: position.token_symbol,
+          action: 'sell',
+          amount_sol: position.amount_sol,
           status: 'success',
           details: JSON.stringify({
-            ...JSON.parse(swapData.quote),
             signature,
             exit_reason: reason,
-            percent_change: percentChange.toFixed(2)
+            percent_change: percentChange.toFixed(2),
+            outputAmount: swapData.quote?.outputAmount
           })
-        })
-        .eq('user_id', userId)
-        .eq('token_contract', position.token_contract)
-        .eq('status', 'pending');
+        });
 
       toast.success(`Sold ${position.token_symbol}`, {
         id: `sell-${position.token_contract}`,
@@ -167,38 +208,27 @@ export const usePositionMonitor = (
         duration: 5000
       });
 
-      // Remove from active positions
-      activePositions.current.delete(position.token_contract);
-
     } catch (error) {
       console.error('[usePositionMonitor] Sell error:', error);
-      
-      await supabase
-        .from('trade_history')
-        .update({ status: 'failed' })
-        .eq('user_id', userId)
-        .eq('token_contract', position.token_contract)
-        .eq('status', 'pending');
 
       toast.error(`Failed to sell ${position.token_symbol}`, {
         id: `sell-${position.token_contract}`,
         description: error instanceof Error ? error.message : 'Transaction failed'
       });
     }
-  };
+  }, [publicKey, signTransaction, userId]);
 
-  const monitorPositions = async () => {
-    if (!config || !isActive || !publicKey) return;
+  const monitorPositions = useCallback(async () => {
+    if (!config || !isActive || !publicKey || !userId) return;
 
     const positions = await fetchOpenPositions();
+    setActivePositionsCount(positions.length);
     
     for (const position of positions) {
-      activePositions.current.set(position.token_contract, position);
+      // Skip if already processing this position
+      if (processingPositions.current.has(position.token_contract)) continue;
 
-      const currentValue = await getCurrentPrice(
-        position.token_contract,
-        position.entry_price_sol
-      );
+      const currentValue = await getCurrentSellValue(position);
 
       if (!currentValue) continue;
 
@@ -208,17 +238,21 @@ export const usePositionMonitor = (
 
       // Check stop-loss
       if (percentChange <= config.stop_loss_percent) {
+        processingPositions.current.add(position.token_contract);
         await executeSell(position, '🛑 Stop Loss Hit', percentChange);
+        processingPositions.current.delete(position.token_contract);
         continue;
       }
 
       // Check take-profit
       if (percentChange >= config.take_profit_percent) {
+        processingPositions.current.add(position.token_contract);
         await executeSell(position, '🎯 Take Profit Hit', percentChange);
+        processingPositions.current.delete(position.token_contract);
         continue;
       }
     }
-  };
+  }, [config, isActive, publicKey, userId, fetchOpenPositions, getCurrentSellValue, executeSell]);
 
   useEffect(() => {
     if (!isActive || !config || !publicKey || !userId) {
@@ -248,6 +282,6 @@ export const usePositionMonitor = (
 
   return { 
     monitorPositions,
-    activePositionsCount: activePositions.current.size
+    activePositionsCount
   };
 };
