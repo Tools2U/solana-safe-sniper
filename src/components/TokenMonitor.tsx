@@ -178,19 +178,21 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
         throw new Error('Transaction failed on-chain');
       }
 
-      // Update trade history
+      // Insert successful buy trade record instead of updating pending
       await supabase
         .from('trade_history')
-        .update({
+        .insert({
+          user_id: userId,
+          token_contract: selectedToken.contract,
+          token_symbol: selectedToken.symbol,
+          action: 'buy',
+          amount_sol: tradeAmount,
           status: 'success',
           details: JSON.stringify({
             ...swapData.quote,
             signature
           })
-        })
-        .eq('user_id', userId)
-        .eq('token_contract', selectedToken.contract)
-        .eq('status', 'pending');
+        });
 
       toast.success(`Successfully bought ${selectedToken.symbol}!`, { 
         id: 'trade',
