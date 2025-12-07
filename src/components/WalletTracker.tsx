@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Eye, Plus, Trash2 } from "lucide-react";
+import { Eye, Plus, Trash2, RefreshCw } from "lucide-react";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -26,6 +26,7 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
   const [newAddress, setNewAddress] = useState("");
   const [newLabel, setNewLabel] = useState("");
   const [loading, setLoading] = useState(true);
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -57,19 +58,24 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
       )
       .subscribe();
 
-    // Poll active wallets for transactions every 30 seconds
-    const pollInterval = isActive ? setInterval(async () => {
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [userId]);
+  
+  // Separate effect for wallet polling to avoid stale closure
+  useEffect(() => {
+    if (!isActive || wallets.length === 0) return;
+    
+    const pollInterval = setInterval(async () => {
       const activeWallets = wallets.filter(w => w.is_active);
       for (const wallet of activeWallets) {
         await checkWalletActivity(wallet);
       }
-    }, 30000) : null;
+    }, 30000);
 
-    return () => {
-      supabase.removeChannel(channel);
-      if (pollInterval) clearInterval(pollInterval);
-    };
-  }, [userId, isActive]);
+    return () => clearInterval(pollInterval);
+  }, [isActive, wallets]);
 
   const checkWalletActivity = async (wallet: TrackedWallet) => {
     try {
@@ -142,6 +148,7 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
       return;
     }
 
+    setAdding(true);
     try {
       const { data, error } = await supabase
         .from('tracked_wallets')
@@ -171,6 +178,8 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
     } catch (error) {
       console.error('Error adding wallet:', error);
       toast.error("Failed to add wallet");
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -237,8 +246,8 @@ export const WalletTracker = ({ isActive, userId }: WalletTrackerProps) => {
             onChange={(e) => setNewLabel(e.target.value)}
             className="glow-border flex-1"
           />
-          <Button size="icon" onClick={handleAddWallet} className="glow-primary shrink-0">
-            <Plus className="w-4 h-4" />
+          <Button size="icon" onClick={handleAddWallet} className="glow-primary shrink-0" disabled={adding}>
+            {adding ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
           </Button>
         </div>
       </div>

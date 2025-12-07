@@ -24,6 +24,12 @@ export const useRealtimeMonitor = (isActive: boolean, onNewToken?: TokenCallback
   const reconnectTimeoutRef = useRef<number | null>(null);
   const reconnectAttempts = useRef(0);
   const maxReconnectAttempts = 5;
+  const onNewTokenRef = useRef(onNewToken);
+  
+  // Keep callback ref up to date without causing reconnections
+  useEffect(() => {
+    onNewTokenRef.current = onNewToken;
+  }, [onNewToken]);
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -62,9 +68,9 @@ export const useRealtimeMonitor = (isActive: boolean, onNewToken?: TokenCallback
                   duration: 5000
                 });
                 
-                // Trigger callback for automated sniping
-                if (onNewToken) {
-                  onNewToken(data.token);
+                // Trigger callback for automated sniping using ref
+                if (onNewTokenRef.current) {
+                  onNewTokenRef.current(data.token);
                 }
                 
                 return [data.token, ...prev].slice(0, 30);
@@ -72,7 +78,6 @@ export const useRealtimeMonitor = (isActive: boolean, onNewToken?: TokenCallback
               return prev;
             });
           } else if (data.type === 'heartbeat') {
-            console.log('[useRealtimeMonitor] Heartbeat:', data.stats);
             if (data.stats) {
               setStats(data.stats);
             }
@@ -81,6 +86,8 @@ export const useRealtimeMonitor = (isActive: boolean, onNewToken?: TokenCallback
           } else if (data.type === 'error') {
             console.error('[useRealtimeMonitor] Server error:', data.message);
             toast.error('Monitoring error', { description: data.message });
+          } else if (data.type === 'pong') {
+            // Keep-alive response
           }
         } catch (error) {
           console.error('[useRealtimeMonitor] Error parsing message:', error);
@@ -94,6 +101,7 @@ export const useRealtimeMonitor = (isActive: boolean, onNewToken?: TokenCallback
       wsRef.current.onclose = (event) => {
         console.log('[useRealtimeMonitor] Disconnected, code:', event.code, 'reason:', event.reason);
         setConnected(false);
+        wsRef.current = null;
         
         // Attempt reconnect if still active
         if (isActive && reconnectAttempts.current < maxReconnectAttempts) {
@@ -114,7 +122,7 @@ export const useRealtimeMonitor = (isActive: boolean, onNewToken?: TokenCallback
       console.error('[useRealtimeMonitor] Connection error:', error);
       toast.error('Failed to start real-time monitoring');
     }
-  }, [isActive, onNewToken]);
+  }, [isActive]);
 
   const disconnect = useCallback(() => {
     if (reconnectTimeoutRef.current) {

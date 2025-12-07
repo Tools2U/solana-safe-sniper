@@ -138,11 +138,10 @@ export const ActivityLog = ({ isActive, userId }: ActivityLogProps) => {
               <p className="text-muted-foreground text-sm">No activities yet. Start monitoring to see real-time updates.</p>
             </div>
           ) : (
-            activities.map((activity, idx) => (
+            activities.map((activity) => (
               <div
-                key={idx}
+                key={activity.id}
                 className="flex items-start gap-3 p-3 rounded-lg bg-secondary/30 border border-border/50 hover:border-primary/30 transition-all data-stream"
-                style={{ animationDelay: `${idx * 0.05}s` }}
               >
                 {getIcon(activity.type)}
                 <div className="flex-1 min-w-0">

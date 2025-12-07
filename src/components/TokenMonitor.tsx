@@ -241,7 +241,7 @@ export const TokenMonitor = ({ isActive, userId }: TokenMonitorProps) => {
           liquidity: selectedToken.liquidity_sol
         } : { symbol: '', contract: '', riskScore: 0, liquidity: 0 }}
         action="buy"
-        amount={1}
+        amount={config?.max_trade_size_sol || 0.1}
       />
       
       <Card className="p-4 glow-border h-full">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { toast } from 'sonner';
@@ -9,7 +9,7 @@ export const useSolanaBalance = () => {
   const [balance, setBalance] = useState<number>(0);
   const [loading, setLoading] = useState(false);
 
-  const fetchBalance = async () => {
+  const fetchBalance = useCallback(async () => {
     if (!publicKey) {
       setBalance(0);
       return;
@@ -25,7 +25,7 @@ export const useSolanaBalance = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [publicKey, connection]);
 
   useEffect(() => {
     fetchBalance();
@@ -33,7 +33,7 @@ export const useSolanaBalance = () => {
     // Refresh balance every 30 seconds
     const interval = setInterval(fetchBalance, 30000);
     return () => clearInterval(interval);
-  }, [publicKey, connection]);
+  }, [fetchBalance]);
 
   return { balance, loading, refetch: fetchBalance };
 };

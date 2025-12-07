@@ -327,13 +327,16 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
     return sum + (pos.currentValueSol - pos.entry_price_sol);
   }, 0);
 
-  const totalPnLPercent = positions.length > 0 
-    ? (totalPnL / positions.reduce((sum, pos) => sum + pos.entry_price_sol, 0)) * 100
+  const totalInvested = positions.reduce((sum, pos) => sum + pos.entry_price_sol, 0);
+  
+  // Avoid divide by zero
+  const totalPnLPercent = totalInvested > 0 
+    ? (totalPnL / totalInvested) * 100
     : 0;
 
-  const totalInvested = positions.reduce((sum, pos) => sum + pos.entry_price_sol, 0);
   const winningPositions = positions.filter(p => p.percentChange !== null && p.percentChange > 0).length;
   const losingPositions = positions.filter(p => p.percentChange !== null && p.percentChange < 0).length;
+  const positionsWithData = positions.filter(p => p.percentChange !== null).length;
 
   return (
     <Card className="p-4 glow-border h-full">
@@ -389,9 +392,9 @@ export const PositionsDashboard = ({ userId, config }: PositionsDashboardProps) 
               <div className="flex items-center gap-2">
                 <PieChart className="w-5 h-5 text-muted-foreground" />
                 <p className="text-xl font-bold font-mono">
-                  {positions.length > 0 
-                    ? `${((winningPositions / positions.length) * 100).toFixed(0)}%`
-                    : '0%'}
+                  {positionsWithData > 0 
+                    ? `${((winningPositions / positionsWithData) * 100).toFixed(0)}%`
+                    : '—'}
                 </p>
               </div>
             </div>
