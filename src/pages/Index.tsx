@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Settings, Activity, Eye, Zap, AlertTriangle, TrendingUp, LogOut } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Settings, Activity, Eye, Zap, AlertTriangle, TrendingUp, LogOut, History } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ConfigPanel } from "@/components/ConfigPanel";
 import { TokenMonitor } from "@/components/TokenMonitor";
@@ -11,6 +12,7 @@ import { ActivityLog } from "@/components/ActivityLog";
 import { SystemStatus } from "@/components/SystemStatus";
 import { WalletConnect } from "@/components/WalletConnect";
 import { PositionsDashboard } from "@/components/PositionsDashboard";
+import { TradeHistory } from "@/components/TradeHistory";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -172,29 +174,48 @@ const Index = () => {
         </div>
       )}
 
-      {/* Main Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
-        {/* Token Monitor - Takes 2 columns on large screens */}
-        <div className="lg:col-span-2 space-y-4">
-          <TokenMonitor isActive={isActive} userId={user?.id || ""} />
-          <PositionsDashboard 
-            userId={user?.id || ""} 
-            config={config ? {
-              stop_loss_percent: config.stop_loss_percent,
-              take_profit_percent: config.take_profit_percent
-            } : null}
-          />
-        </div>
+      {/* Main Content Tabs */}
+      <Tabs defaultValue="monitor" className="mb-4">
+        <TabsList className="mb-4">
+          <TabsTrigger value="monitor" className="gap-2">
+            <Activity className="w-4 h-4" />
+            Monitor
+          </TabsTrigger>
+          <TabsTrigger value="history" className="gap-2">
+            <History className="w-4 h-4" />
+            Trade History
+          </TabsTrigger>
+        </TabsList>
 
-        {/* Right Sidebar */}
-        <div className="space-y-4">
-          <WalletConnect />
-          <WalletTracker isActive={isActive} userId={user?.id || ""} />
-        </div>
-      </div>
+        <TabsContent value="monitor">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+            {/* Token Monitor - Takes 2 columns on large screens */}
+            <div className="lg:col-span-2 space-y-4">
+              <TokenMonitor isActive={isActive} userId={user?.id || ""} />
+              <PositionsDashboard 
+                userId={user?.id || ""} 
+                config={config ? {
+                  stop_loss_percent: config.stop_loss_percent,
+                  take_profit_percent: config.take_profit_percent
+                } : null}
+              />
+            </div>
 
-      {/* Activity Log - Full Width */}
-      <ActivityLog isActive={isActive} userId={user?.id || ""} />
+            {/* Right Sidebar */}
+            <div className="space-y-4">
+              <WalletConnect />
+              <WalletTracker isActive={isActive} userId={user?.id || ""} />
+            </div>
+          </div>
+
+          {/* Activity Log - Full Width */}
+          <ActivityLog isActive={isActive} userId={user?.id || ""} />
+        </TabsContent>
+
+        <TabsContent value="history">
+          <TradeHistory userId={user?.id || ""} />
+        </TabsContent>
+      </Tabs>
 
       {/* Quick Stats Footer */}
       <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4">

@@ -278,7 +278,7 @@ export const usePositionMonitor = (
         clearInterval(monitorInterval.current);
       }
     };
-  }, [isActive, config, publicKey, userId]);
+  }, [isActive, config, publicKey, userId, monitorPositions]);
 
   return { 
     monitorPositions,

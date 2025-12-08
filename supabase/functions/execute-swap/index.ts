@@ -165,28 +165,8 @@ serve(async (req) => {
       ? parseFloat(amountSol) 
       : parseFloat(quoteData.outAmount) / 1_000_000_000;
 
-    // Log the trade attempt
-    const { error: logError } = await supabase
-      .from('trade_history')
-      .insert({
-        user_id: user.id,
-        token_contract: tokenMint,
-        token_symbol: 'TOKEN',
-        action,
-        amount_sol: amountSolForLog,
-        status: 'pending',
-        details: JSON.stringify({
-          inputAmount: quoteData.inAmount,
-          outputAmount: quoteData.outAmount,
-          priceImpact: quoteData.priceImpactPct,
-          route: quoteData.routePlan?.[0]?.swapInfo?.label || 'Jupiter'
-        })
-      });
-
-    if (logError) {
-      console.error('[execute-swap] Error logging trade:', logError);
-    }
-
+    // Return transaction data - do NOT log pending trade here
+    // The frontend will log the trade after successful execution
     return new Response(
       JSON.stringify({
         success: true,
@@ -195,7 +175,8 @@ serve(async (req) => {
           inputAmount: quoteData.inAmount,
           outputAmount: quoteData.outAmount,
           priceImpact: quoteData.priceImpactPct,
-          route: quoteData.routePlan?.[0]?.swapInfo?.label || 'Jupiter'
+          route: quoteData.routePlan?.[0]?.swapInfo?.label || 'Jupiter',
+          amountSol: amountSolForLog
         }
       }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
