@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Settings, Activity, Eye, Zap, AlertTriangle, TrendingUp, LogOut, History } from "lucide-react";
+import { Settings, Activity, Eye, Zap, AlertTriangle, TrendingUp, LogOut, History, BarChart3 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ConfigPanel } from "@/components/ConfigPanel";
 import { TokenMonitor } from "@/components/TokenMonitor";
@@ -13,6 +13,7 @@ import { SystemStatus } from "@/components/SystemStatus";
 import { WalletConnect } from "@/components/WalletConnect";
 import { PositionsDashboard } from "@/components/PositionsDashboard";
 import { TradeHistory } from "@/components/TradeHistory";
+import { PortfolioAnalytics } from "@/components/PortfolioAnalytics";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -181,9 +182,13 @@ const Index = () => {
             <Activity className="w-4 h-4" />
             Monitor
           </TabsTrigger>
+          <TabsTrigger value="analytics" className="gap-2">
+            <BarChart3 className="w-4 h-4" />
+            Analytics
+          </TabsTrigger>
           <TabsTrigger value="history" className="gap-2">
             <History className="w-4 h-4" />
-            Trade History
+            History
           </TabsTrigger>
         </TabsList>
 
@@ -210,6 +215,10 @@ const Index = () => {
 
           {/* Activity Log - Full Width */}
           <ActivityLog isActive={isActive} userId={user?.id || ""} />
+        </TabsContent>
+
+        <TabsContent value="analytics">
+          <PortfolioAnalytics userId={user?.id || ""} />
         </TabsContent>
 
         <TabsContent value="history">
